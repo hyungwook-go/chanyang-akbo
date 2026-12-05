@@ -92,7 +92,7 @@ main { max-width: 900px; margin: 0 auto; padding: 18px 20px 8px; }
 .row.dragging { box-shadow: 0 10px 30px rgba(0,0,0,.18); position: relative; z-index: 3; border-color: var(--accent-2); }
 .row.added { border-color: var(--ok); }
 .row .addbtn { color: var(--accent-2); font-weight: 600; padding: 0 14px; min-height: 44px; border-radius: 10px; background: var(--accent-soft); flex: none; }
-.orderactions { display: flex; gap: 10px; margin-top: 14px; }
+.orderactions { display: flex; gap: 10px; margin-bottom: 12px; }
 .startbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 20px calc(var(--bottom) + 14px); background: linear-gradient(transparent, var(--bg) 30%); display: flex; justify-content: center; z-index: 4; }
 .startbar .btn { width: min(560px, 100%); }
 
@@ -102,7 +102,7 @@ main { max-width: 900px; margin: 0 auto; padding: 18px 20px 8px; }
 .count { margin: 4px 2px 10px; font-size: 14px; color: var(--sub); }
 
 /* ---- 아래에서 올라오는 창 ---- */
-.sheetwrap { position: fixed; inset: 0; z-index: 20; background: rgba(15, 20, 30, .45); display: flex; align-items: flex-end; justify-content: center; }
+.sheetwrap { position: fixed; inset: var(--vvtop, 0px) 0 auto 0; height: var(--vvh, 100%); z-index: 20; background: rgba(15, 20, 30, .45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet {
   background: var(--bg); width: min(760px, 100%); max-height: calc(100% - var(--top) - 30px);
   border-radius: 20px 20px 0 0; display: flex; flex-direction: column; overflow: hidden;
@@ -115,6 +115,11 @@ main { max-width: 900px; margin: 0 auto; padding: 18px 20px 8px; }
 .sheetbody { padding: 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .sheetfoot { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--card); }
 .sheetfoot .grow { flex: 1; }
+/* 곡 추가 창: 위까지 꽉 채우고, 검색칸은 위에 붙어 있게 (키보드에 결과가 가리지 않도록) */
+.sheetwrap.tall .sheet { height: calc(100% - var(--top) - 20px); }
+.sheetbody .search.sticky { display: block; position: sticky; top: -16px; z-index: 2; background: var(--bg); margin: -16px -16px 0; padding: 16px 16px 4px; }
+.kb .sheetwrap.tall .sheetfoot { display: none; }   /* 키보드가 있는 동안엔 아래 단추 줄을 숨겨 결과를 더 보여 줌 */
+.sheetbody .search.sticky svg { left: 32px; top: 33px; }
 
 /* 페이지 편집 */
 .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
