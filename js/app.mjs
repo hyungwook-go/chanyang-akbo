@@ -9,7 +9,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists } 
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.8';
+window.AKBO_VERSION = '1.0.9';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -416,10 +416,10 @@ function renderOrder() {
       <button class="btn" data-act="lists">지난 순서</button>
       <button class="btn" data-act="new-special">★ 특별 예배</button>`}
     </div>
-    <div class="rows" id="orderRows">${rows || '<div class="empty card">아래 <b>곡 추가</b>를 눌러 이번 예배에 칠 곡을 넣으세요.</div>'}</div>
     <div class="orderactions">
       <button class="btn primary" data-act="add-songs">${ICON.plus} 곡 추가</button>
     </div>
+    <div class="rows" id="orderRows">${rows || '<div class="empty card">위의 <b>곡 추가</b>를 눌러 이번 예배에 칠 곡을 넣으세요.</div>'}</div>
     <div class="startbar"><button class="btn primary big" data-act="play" ${canPlay ? '' : 'disabled'}>${ICON.play} 반주 시작</button></div>`;
   fillThumbs(main);
   enableDrag(main.querySelector('#orderRows'), async (from, to) => {
@@ -558,6 +558,19 @@ function enableDrag(rowsEl, onMove) {
 
 // ---------- 아래에서 올라오는 창 ----------
 const sheets = [];
+// 아이패드 키보드가 올라오면 아래에서 올라오는 창을 키보드 위 보이는 곳에만 맞춤
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fit = () => {
+    const s = document.documentElement.style;
+    s.setProperty('--vvh', vv.height + 'px');
+    s.setProperty('--vvtop', vv.offsetTop + 'px');
+    document.documentElement.classList.toggle('kb', vv.height < document.documentElement.clientHeight - 120);   // 키보드가 올라와 있음
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+  fit();
+}
 function openSheet(title, bodyHTML, footHTML) {
   const wrap = el(`
     <div class="sheetwrap">
@@ -595,9 +608,10 @@ function openSheet(title, bodyHTML, footHTML) {
 // 곡 추가 (예배 순서에서)
 function openAddSongs() {
   const sh = openSheet('곡 추가', `
-    <label class="search">${ICON.search}<input type="search" placeholder="곡 제목 · 초성(ㅈㄱㅎ) · 찬송가 번호" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+    <label class="search sticky">${ICON.search}<input type="search" placeholder="곡 제목 · 초성(ㅈㄱㅎ) · 찬송가 번호" autocomplete="off" autocorrect="off" spellcheck="false"></label>
     <div class="rows" style="margin-top:12px"></div>`,
     `<button class="btn" data-act="new-song">${ICON.plus} 새 악보 등록</button><span class="grow"></span><button class="btn primary" data-close>완료</button>`);
+  sh.root.classList.add('tall');   // 위까지 꽉 채워서 키보드가 올라와도 검색 결과가 보이게
   const input = sh.$('input'), box = sh.$('.rows');
   const draw = () => {
     const found = searchSongs(allSongs(), input.value);
