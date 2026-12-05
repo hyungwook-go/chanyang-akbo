@@ -9,7 +9,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists } 
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.9';
+window.AKBO_VERSION = '1.0.10';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -1184,11 +1184,36 @@ async function start() {
   if (!localStorage.getItem(LS_WELCOME)) openWelcome();
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') weekTick().catch(() => {});
+    if (document.visibilityState !== 'visible') return;
+    weekTick().catch(() => {});
+    checkUpdate();
   });
 
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
+  checkUpdate();
+}
+// 새 버전이 올라왔으면 앱이 알아서 새로 불러옴 (여러 번 껐다 켤 필요 없게)
+// 반주 중이거나 창이 열려 있으면 건드리지 않고, 다음에 앱으로 돌아올 때 다시 봄
+async function checkUpdate() {
+  if (location.hostname === 'localhost' || !navigator.onLine) return;
+  try {
+    const t = await (await fetch('sw.js', { cache: 'no-store' })).text();
+    const m = t.match(/v(\d+\.\d+\.\d+)/);
+    if (!m || m[1] === window.AKBO_VERSION) return;
+    if (sessionStorage.getItem('chanyang.updTry') === m[1]) return;   // 한 번 해 봤는데 그대로면 또 하지 않음 (계속 새로고침 방지)
+    if (viewerOpen || sheets.length) return;
+    sessionStorage.setItem('chanyang.updTry', m[1]);
+    toast('새 버전(v' + m[1] + ')으로 바꾸는 중…');
+    const r = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+    if (r) {
+      await r.update();
+      if (r.installing || r.waiting) {
+        await new Promise((ok) => { navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }); setTimeout(ok, 4000); });
+      }
+    }
+    if (!viewerOpen && !sheets.length) location.reload();
+  } catch (e) { /* 인터넷이 안 되면 다음에 */ }
 }
 start();
