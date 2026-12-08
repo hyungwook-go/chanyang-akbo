@@ -2,7 +2,7 @@
 import * as store from './store.mjs';
 import * as db from './db.mjs';
 import { searchSongs, normalize, matchSong, closestSongs } from './search.mjs';
-import { readHead, warmUp } from './ocr.mjs';
+import { readHead, warmUp, prefetch as prefetchOcr } from './ocr.mjs';
 import { processFile, HEAD, downloadFile } from './image.mjs';
 import { songFileText, readSongFile, planImport } from './songfile.mjs';
 import { openViewer, forgetImage } from './viewer.mjs';
@@ -11,7 +11,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.16';
+window.AKBO_VERSION = '1.0.17';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -1276,12 +1276,18 @@ async function start() {
     if (document.visibilityState !== 'visible') return;
     weekTick().catch(() => {});
     checkUpdate();
+    setTimeout(quietOcr, 8000);
   });
 
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
   checkUpdate();
+  setTimeout(quietOcr, 8000);   // 제목 자동 읽기 도구를 미리 받아 두기 (앱이 자리를 잡은 뒤에)
+}
+// 반주 중이 아닐 때만 조용히 (이미 받아 두었으면 바로 끝남)
+function quietOcr() {
+  if (!viewerOpen && document.visibilityState === 'visible') prefetchOcr();
 }
 // 새 버전이 올라왔으면 앱이 알아서 새로 불러옴 (여러 번 껐다 켤 필요 없게)
 // 반주 중이거나 창이 열려 있으면 건드리지 않고, 다음에 앱으로 돌아올 때 다시 봄
