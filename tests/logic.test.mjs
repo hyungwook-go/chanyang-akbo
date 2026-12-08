@@ -169,8 +169,11 @@ test('배포용: 앱 코드에 서버 요청이 없음 (정적 파일과 Tessera
   const dir = new URL('../public/js/', import.meta.url);
   for (const f of readdirSync(dir)) {
     const src = readFileSync(new URL(f, dir), 'utf8');
-    assert.doesNotMatch(src, /fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\/api\//, f);
-    for (const m of src.matchAll(/https?:\/\/[^'"`\s)]+/g)) assert.match(m[0], /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@/, f + ': ' + m[0]);
+    // 허용: ocr.mjs가 Tesseract 도구 파일을 받아 기기에 보관 (받는 주소는 아래에서 Tesseract만 허용),
+    //       app.mjs가 새 버전 확인용으로 앱 자신의 sw.js 파일을 읽음 (같은 사이트의 정적 파일)
+    const code = src.replace("fetch(url, { mode: 'cors' })", '').replace("fetch('sw.js', { cache: 'no-store' })", '');
+    assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\/api\//, f);
+    for (const m of src.matchAll(/https?:\/\/[^'"`\s)]+/g)) assert.match(m[0], /^https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js(-core)?@/, f + ': ' + m[0]);
   }
 });
 
