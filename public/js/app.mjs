@@ -10,7 +10,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.13';
+window.AKBO_VERSION = '1.0.14';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -423,6 +423,7 @@ function renderOrder() {
     return songRow(s, { num: i + 1, key: e.k, tapAct: 'play-from', right: pin + `<button class="iconbtn" data-act="remove-entry" aria-label="빼기">${ICON.close}</button>` });
   }).join('');
   const canPlay = buildPages(l.entries).pages.length > 0;
+  const sundayNow = new Date().getDay() === 0 && listDate(l) === sundayOf();   // 주일에 오늘 순서를 볼 때만 '예배 끝'
   main.innerHTML = `
     <div class="listhead">${l.special ? `
       <button class="listname" data-act="rename-list"><span class="badge">특별 예배</span>${esc(l.name)}<small>이름 바꾸기</small></button>
@@ -431,7 +432,7 @@ function renderOrder() {
       <button class="listname" data-act="rename-list">${esc(l.name)}<small>이름 바꾸기</small></button>
       <button class="btn" data-act="lists">지난 순서</button>
       <button class="btn" data-act="new-special">★ 특별 예배</button>
-      <button class="btn danger" data-act="end-week">예배 끝 · 지우기</button>`}
+      ${sundayNow ? '<button class="btn danger" data-act="end-week">예배 끝 · 지우기</button>' : ''}`}
     </div>
     <div class="orderactions">
       <button class="btn primary" data-act="add-songs">${ICON.plus} 곡 추가</button>
@@ -1125,7 +1126,7 @@ function openSettings() {
     <p class="small muted" style="margin:0 0 12px">© 2026 HM KOREA Lyoo Hyung Wook. All Rights Reserved.</p>
     <p style="margin-top:0">예배 순서·표시·악보 사진은 모두 <b>이 기기 안</b>에만 저장합니다. 서버로는 아무것도 보내지 않습니다.
     악보 사진의 원본은 <b>사진첩(갤러리)</b>에 두고, 앱이 사본을 가지고 있습니다. 악보함의 곡과 사진은 <b>주가 바뀌어도 지우지 않습니다</b> (곡을 지울 때만 지움).</p>
-    <p>주일이 지나면 다음 주일 날짜로 새 예배 순서가 만들어지고, 📌 고정한 곡만 들어갑니다. 예배를 마친 뒤 <b>예배 끝 · 지우기</b>를 누르면 바로 바꿀 수도 있습니다. 지난 순서는 <b>지난 순서</b>에서 8주 동안 볼 수 있고, 그 뒤에는 저절로 지워집니다. 악보함의 곡과 사진은 지워지지 않습니다.</p>
+    <p>주일이 지나면 다음 주일 날짜로 새 예배 순서가 만들어지고, 📌 고정한 곡만 들어갑니다. 주일 예배를 마친 뒤 <b>예배 끝 · 지우기</b>(주일에만 보임)를 누르면 그날 바로 바꿀 수도 있습니다. 지난 순서는 <b>지난 순서</b>에서 8주 동안 볼 수 있고, 그 뒤에는 저절로 지워집니다. 악보함의 곡과 사진은 지워지지 않습니다.</p>
     <h3 style="margin:24px 0 6px;font-size:17px">쓰는 방법</h3>
     ${HOWTO}
     <h3 style="margin:24px 0 6px;font-size:17px">반주 중 화면이 꺼지지 않게</h3>
