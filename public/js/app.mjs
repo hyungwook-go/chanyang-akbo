@@ -6,11 +6,11 @@ import { readHead, warmUp } from './ocr.mjs';
 import { processFile, HEAD } from './image.mjs';
 import { openViewer, forgetImage } from './viewer.mjs';
 import { openChordFix } from './chordfix.mjs';
-import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists } from './weekly.mjs';
+import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, afterServiceSunday } from './weekly.mjs';
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.12';
+window.AKBO_VERSION = '1.0.13';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -240,10 +240,10 @@ async function saveList(l) {
   const { id, name, entries, created, date, special } = l;
   await store.save(id, 'list', special ? { name, entries, created, special: true } : { name, entries, created, date: date || listDate(l) });
 }
-async function newList() {
+async function newList(date = sundayOf(), prevEntries) {
   const id = store.uid('l_');
-  const prev = latestList();
-  const data = { name: nextSundayName(), date: sundayOf(), entries: startEntries(allSongs(), prev && prev.entries, store.uid), created: Date.now() };
+  const prev = prevEntries || (latestList() || {}).entries;
+  const data = { name: sundayName(date), date, entries: startEntries(allSongs(), prev, store.uid), created: Date.now() };
   await store.save(id, 'list', data);
   localStorage.setItem(LS_LIST, id);
   return { id, ...data };
@@ -275,6 +275,20 @@ async function deleteSpecial(id) {
   await store.remove(id);
   if (localStorage.getItem(LS_LIST) === id) { localStorage.removeItem(LS_LIST); await toWeekList(); }
   toast('특별 예배 순서를 지웠습니다');
+  return true;
+}
+// 매주 순서 '예배 끝 · 지우기': 이 순서를 지우고 📌 고정곡만 넣은 새 순서를 만듭니다 (주일이면 다음 주일 것)
+async function endWeekList(id) {
+  const l = store.get(id);
+  if (!l || l.special) return false;
+  const date = afterServiceSunday();
+  if (!confirm(`‘${l.name}’ 예배 순서를 지울까요?\n📌 고정한 곡만 넣은 ‘${sundayName(date)}’ 순서를 새로 만듭니다.\n악보함의 곡은 그대로 남습니다.`)) return false;
+  await store.remove(id);
+  const have = store.all('list').find((x) => !x.special && listDate(x) === date);
+  if (have) localStorage.setItem(LS_LIST, have.id);
+  else await newList(date, l.entries);
+  render();
+  toast(`예배 순서를 지우고 ${sundayName(date)} 순서를 만들었습니다`);
   return true;
 }
 async function addToList(songId) {
@@ -416,7 +430,8 @@ function renderOrder() {
       <button class="btn danger" data-act="del-special">예배 끝 · 지우기</button>` : `
       <button class="listname" data-act="rename-list">${esc(l.name)}<small>이름 바꾸기</small></button>
       <button class="btn" data-act="lists">지난 순서</button>
-      <button class="btn" data-act="new-special">★ 특별 예배</button>`}
+      <button class="btn" data-act="new-special">★ 특별 예배</button>
+      <button class="btn danger" data-act="end-week">예배 끝 · 지우기</button>`}
     </div>
     <div class="orderactions">
       <button class="btn primary" data-act="add-songs">${ICON.plus} 곡 추가</button>
@@ -486,6 +501,7 @@ main.addEventListener('click', async (e) => {
   else if (act === 'new-special') newSpecial();
   else if (act === 'to-week') toWeekList();
   else if (act === 'del-special') deleteSpecial(currentList().id);
+  else if (act === 'end-week') endWeekList(currentList().id);
   else if (act === 'add-songs') openAddSongs();
   else if (act === 'play') play(currentList().entries);
   else if (act === 'play-from') {
@@ -1108,7 +1124,8 @@ function openSettings() {
     <div class="verline"><span>앱 버전</span><b>v${window.AKBO_VERSION || ''}</b></div>
     <p class="small muted" style="margin:0 0 12px">© 2026 HM KOREA Lyoo Hyung Wook. All Rights Reserved.</p>
     <p style="margin-top:0">예배 순서·표시·악보 사진은 모두 <b>이 기기 안</b>에만 저장합니다. 서버로는 아무것도 보내지 않습니다.
-    악보 사진의 원본은 <b>사진첩(갤러리)</b>에 두고, 앱이 사본을 가지고 있습니다. 악보함의 곡과 사진은 <b>주가 바뀌어도 지우지 않습니다</b> (곡을 지울 때만 지움). 예배 순서는 8주가 지나면 정리되지만 곡은 악보함에 남습니다.</p>
+    악보 사진의 원본은 <b>사진첩(갤러리)</b>에 두고, 앱이 사본을 가지고 있습니다. 악보함의 곡과 사진은 <b>주가 바뀌어도 지우지 않습니다</b> (곡을 지울 때만 지움).</p>
+    <p>주일이 지나면 다음 주일 날짜로 새 예배 순서가 만들어지고, 📌 고정한 곡만 들어갑니다. 예배를 마친 뒤 <b>예배 끝 · 지우기</b>를 누르면 바로 바꿀 수도 있습니다. 지난 순서는 <b>지난 순서</b>에서 8주 동안 볼 수 있고, 그 뒤에는 저절로 지워집니다. 악보함의 곡과 사진은 지워지지 않습니다.</p>
     <h3 style="margin:24px 0 6px;font-size:17px">쓰는 방법</h3>
     ${HOWTO}
     <h3 style="margin:24px 0 6px;font-size:17px">반주 중 화면이 꺼지지 않게</h3>

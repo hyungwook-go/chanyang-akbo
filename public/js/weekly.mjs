@@ -28,6 +28,11 @@ export function needsNewWeek(lists, today = new Date()) {
   return !lists.some((l) => !l.special && listDate(l) >= want);
 }
 
+// '예배 끝'을 누른 뒤 새로 만들 순서의 주일: 주일이면 다음 주일, 아니면 다가오는 주일
+export function afterServiceSunday(today = new Date()) {
+  return sundayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+}
+
 // 새 순서의 처음 곡들: 고정한 곡 전부. 지난 순서에 있던 곡은 지난주 차례 그대로, 새로 고정한 곡은 그 뒤에.
 export function startEntries(songs, prevEntries, uid) {
   const prevPos = new Map();

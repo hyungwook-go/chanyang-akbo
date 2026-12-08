@@ -215,3 +215,11 @@ test('제목 칸 아래 후보: 비슷한 악보함 곡을 비슷한 순으로',
   assert.equal(closestSongs('공양를 지나며', songs)[0].s.title, '광야를 지나며');
   assert.deepEqual(closestSongs('전혀 상관없는 글', songs, 3, 0.6), []);
 });
+
+test("'예배 끝'을 누르면 주일엔 다음 주일, 평일엔 다가오는 주일 순서", async () => {
+  const { afterServiceSunday } = await import('../public/js/weekly.mjs');
+  assert.equal(afterServiceSunday(new Date(2026, 11, 13, 13)), '2026-12-20');   // 주일 낮 → 다음 주일
+  assert.equal(afterServiceSunday(new Date(2026, 11, 12, 22)), '2026-12-13');   // 토요일 → 내일 주일
+  assert.equal(afterServiceSunday(new Date(2026, 11, 9)), '2026-12-13');        // 수요일
+  assert.equal(afterServiceSunday(new Date(2026, 11, 27)), '2027-01-03');       // 해 넘김
+});
