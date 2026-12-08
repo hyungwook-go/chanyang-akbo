@@ -3,14 +3,15 @@ import * as store from './store.mjs';
 import * as db from './db.mjs';
 import { searchSongs, normalize, matchSong, closestSongs } from './search.mjs';
 import { readHead, warmUp } from './ocr.mjs';
-import { processFile, HEAD } from './image.mjs';
+import { processFile, HEAD, downloadFile } from './image.mjs';
+import { songFileText, readSongFile, planImport } from './songfile.mjs';
 import { openViewer, forgetImage } from './viewer.mjs';
 import { openChordFix } from './chordfix.mjs';
 import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, afterServiceSunday } from './weekly.mjs';
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.14';
+window.AKBO_VERSION = '1.0.15';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -1133,10 +1134,20 @@ function openSettings() {
     <p class="small" style="margin:0">반주 화면에서는 앱이 화면을 켜 두려고 합니다. 그래도 꺼지면<br>
     아이패드·아이폰: <b>설정 → 디스플레이 및 밝기 → 자동 잠금 → 안 함</b><br>
     안드로이드: <b>설정 → 디스플레이 → 화면 자동 꺼짐</b>을 길게 (예배 뒤 다시 바꿔 두세요)</p>
+    <h3 style="margin:24px 0 6px;font-size:17px">곡 목록 백업 (파일)</h3>
+    <p class="small" style="margin:0 0 10px">악보함의 곡 제목·검색어·📌 매주 고정을 작은 파일 하나로 저장합니다. 기기를 바꾸거나 앱을 다시 설치했을 때 이 파일을 불러오면 곡 목록이 돌아옵니다.
+    악보 사진은 들어 있지 않으니, 불러온 뒤 <b>악보함 → 사진 한꺼번에 넣기</b>로 사진첩의 악보를 넣으세요 (제목을 보고 곡에 맞춰 줍니다). 파일을 카톡으로 보내 다른 팀원과 곡 목록을 나눌 수도 있습니다.</p>
+    <div class="missingbtns"><button class="btn" data-act="export-songs">곡 목록 내보내기</button><button class="btn" data-act="import-songs">곡 목록 불러오기</button></div>
     <h3 style="margin:24px 0 6px;font-size:17px">앱이 지금 가지고 있는 악보 사진 사본</h3>
     <p class="small" style="margin:0" data-f="usage">계산 중…</p>`,
     '<span class="grow"></span><button class="btn primary" data-close>닫기</button>');
 
+  sh.root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'export-songs') exportSongs();
+    else if (b.dataset.act === 'import-songs') importSongs();
+  });
   const usage = sh.$('[data-f=usage]');
   db.imageIds().then(async (ids) => {
     let est = '';
@@ -1149,6 +1160,60 @@ function openSettings() {
     try { if (navigator.storage.persisted && !(await navigator.storage.persisted())) kept = ' · 홈 화면 앱으로 쓰면 기기가 사진 사본을 임의로 지우지 않습니다'; } catch (err) { /* 지원 안 함 */ }
     usage.textContent = `사진 ${ids.length}장${est}${kept}`;
   });
+}
+
+// 곡 목록 내보내기: 아이패드·아이폰은 공유 창('파일에 저장'·카카오톡), 안드로이드는 '다운로드'에 저장
+function exportSongs() {
+  const songs = store.all('song');
+  if (!songs.length) { toast('악보함에 곡이 없습니다'); return; }
+  const { name, text } = songFileText(songs);
+  const file = new File([text], name, { type: 'application/json' });
+  const android = /Android/i.test(navigator.userAgent);
+  const saved = () => toast(android ? `곡 ${songs.length}곡을 '다운로드'에 저장했습니다` : `곡 목록 파일을 저장했습니다 (${songs.length}곡)`);
+  let canShare = false;
+  try { canShare = !android && !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
+  if (!canShare) { downloadFile(file); saved(); return; }
+  navigator.share({ files: [file] })   // 터치 처리 안에서 바로 불러야 공유 창이 열립니다
+    .then(() => toast(`곡 ${songs.length}곡을 내보냈습니다`))
+    .catch((err) => { if (!err || err.name !== 'AbortError') { downloadFile(file); saved(); } });
+}
+
+// 곡 목록 불러오기: 악보함에 없는 곡만 새로 넣고, 이미 있는 곡은 그대로 둡니다
+function importSongs() {
+  const input = el('<input type="file" accept=".json,application/json" class="hidden">');
+  document.body.appendChild(input);
+  input.addEventListener('change', async () => {
+    const f = input.files && input.files[0];
+    input.remove();
+    if (!f) return;
+    let list;
+    try { list = readSongFile(await f.text()); } catch (err) { alert(err.message + '. 설정의 [곡 목록 내보내기]로 만든 파일을 골라 주세요.'); return; }
+    if (!list.length) { toast('파일에 곡이 없습니다'); return; }
+    const plan = planImport(list, store.all('song'), normalize);
+    if (!plan.add.length) {
+      for (const x of plan.fill) { const cur = store.get(x.id); if (cur) await store.save(x.id, 'song', { ...cur, keywords: x.keywords }); }
+      toast(`파일의 곡 ${list.length}곡이 모두 이미 악보함에 있습니다`);
+      return;
+    }
+    if (!confirm(`곡 목록 파일에 ${list.length}곡이 있습니다.\n악보함에 없는 ${plan.add.length}곡을 새로 넣습니다.`
+      + (plan.same ? `\n이미 있는 ${plan.same}곡은 그대로 둡니다.` : '')
+      + "\n\n악보 사진은 들어 있지 않으니, 악보함의 '사진 한꺼번에 넣기'로 넣어 주세요.")) return;
+    const now = Date.now();
+    const l = currentList();
+    const thisWeek = l && !l.special && listDate(l) >= sundayOf();
+    for (const [i, x] of plan.add.entries()) {
+      const id = store.uid('s_');
+      const data = { title: x.title, keywords: x.keywords || '', created: now + i };
+      if (x.fixed) { data.fixed = true; data.fixedAt = now + i; }
+      await store.save(id, 'song', data);
+      if (x.fixed && thisWeek) l.entries.push({ k: store.uid('e_'), song: id });   // 고정곡은 이번 주 순서에도
+    }
+    if (thisWeek && plan.add.some((x) => x.fixed)) await saveList(l);
+    for (const x of plan.fill) { const cur = store.get(x.id); if (cur) await store.save(x.id, 'song', { ...cur, keywords: x.keywords }); }
+    toast(`곡 ${plan.add.length}곡을 악보함에 넣었습니다`);
+  });
+  input.addEventListener('cancel', () => input.remove());
+  input.click();   // 터치 처리 안에서 바로 불러야 파일 고르기 창이 열립니다
 }
 
 // ---------- 시작 ----------

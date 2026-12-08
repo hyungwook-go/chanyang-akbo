@@ -223,3 +223,34 @@ test("'예배 끝'을 누르면 주일엔 다음 주일, 평일엔 다가오는 
   assert.equal(afterServiceSunday(new Date(2026, 11, 9)), '2026-12-13');        // 수요일
   assert.equal(afterServiceSunday(new Date(2026, 11, 27)), '2027-01-03');       // 해 넘김
 });
+
+test('곡 목록 파일: 내보낸 파일을 다시 읽으면 제목·검색어·고정이 그대로', async () => {
+  const { songFileText, readSongFile } = await import('../public/js/songfile.mjs');
+  const { name, text } = songFileText([
+    { title: '주의 은혜라', keywords: '은혜', fixed: true, fixedAt: 5, created: 1 },
+    { title: '광야를 지나며', keywords: '' },
+    { title: '  ' },
+  ], new Date(2026, 11, 8));
+  assert.equal(name, '찬양팀악보-곡목록-2026-12-08.json');
+  assert.ok(!text.includes('pages') && !text.includes('created'));
+  assert.deepEqual(readSongFile(text), [
+    { title: '광야를 지나며', keywords: '', fixed: false },
+    { title: '주의 은혜라', keywords: '은혜', fixed: true },
+  ]);
+  assert.throws(() => readSongFile('사진 아님'), /곡 목록 파일이 아닙니다/);
+  assert.throws(() => readSongFile('{"a":1}'), /곡 목록 파일이 아닙니다/);
+});
+
+test('곡 목록 불러오기: 없는 곡만 넣고, 있는 곡은 그대로(빈 검색어만 채움)', async () => {
+  const { planImport } = await import('../public/js/songfile.mjs');
+  const have = [{ id: 's1', title: '주의 은혜라', keywords: '' }, { id: 's2', title: '광야를 지나며', keywords: '광야' }];
+  const p = planImport([
+    { title: '주의  은혜라', keywords: '은혜', fixed: true },
+    { title: '광야를 지나며', keywords: '다른 말', fixed: false },
+    { title: '새 노래', keywords: '', fixed: true },
+    { title: '새노래', keywords: '', fixed: false },
+  ], have, normalize);
+  assert.deepEqual(p.add.map((s) => s.title), ['새 노래']);
+  assert.deepEqual(p.fill, [{ id: 's1', keywords: '은혜' }]);
+  assert.equal(p.same, 2);
+});
