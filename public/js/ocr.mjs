@@ -1,6 +1,12 @@
 // 악보 사진 맨 위의 곡 제목을 아이패드 안에서 글자 인식으로 읽습니다.
 // 사진은 어디로도 보내지 않습니다. 글자 인식 도구(Tesseract)만 처음 쓸 때 한 번 인터넷에서 받아 옵니다.
-const LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+// 받은 도구는 기기의 보관함(BOX)에, 한글·영어 글자 자료는 Tesseract가 기기 저장소에 넣어 두어 그다음부터는 인터넷 없이 읽습니다.
+// (앱 화면 파일 보관함 sw.js는 다른 주소의 파일을 다루지 않으므로, 여기서 직접 보관합니다)
+const VER = '5.1.1';
+const LIB = `https://cdn.jsdelivr.net/npm/tesseract.js@${VER}/dist/tesseract.min.js`;
+const WORKER = `https://cdn.jsdelivr.net/npm/tesseract.js@v${VER}/dist/worker.min.js`;
+const CORE = (simd) => `https://cdn.jsdelivr.net/npm/tesseract.js-core@v${VER}/tesseract-core-${simd ? 'simd-lstm' : 'lstm'}.wasm.js`;
+const BOX = 'chanyang-ocr-v' + VER;   // 앱 버전이 바뀌어도 그대로 두는 보관함 (sw.js는 'chanyang-akbo-'만 지움)
 const TOP = 0.25;      // 사진 위쪽 몇 %에서 제목을 찾을지
 const WIDTH = 1600;    // 글자 인식용 너비 (크게 키울수록 작은 제목도 잘 읽음)
 
@@ -16,11 +22,38 @@ function loadScript(src) {
   });
 }
 
+// 보관함에 있으면 그것을, 없으면 인터넷에서 받아 보관한 뒤 이 기기 안의 주소(blob)로 돌려줌
+async function keep(url) {
+  let box = null, res = null;
+  try { box = await caches.open(BOX); res = await box.match(url); } catch (e) { box = null; }
+  if (!res) {
+    let r;
+    try { r = await fetch(url, { mode: 'cors' }); } catch (e) { r = null; }
+    if (!r || !r.ok) throw new Error('글자 인식 도구를 받지 못했습니다 (처음 한 번은 인터넷이 필요합니다)');
+    if (box) { try { await box.put(url, r.clone()); } catch (e) { /* 공간이 모자라면 보관만 건너뜀 */ } }
+    res = r;
+  }
+  return URL.createObjectURL(new Blob([await res.blob()], { type: 'application/javascript' }));
+}
+
+// 예전 판의 글자 인식 도구 보관함 지우기
+function dropOldBoxes() {
+  try { caches.keys().then((ks) => ks.filter((k) => k.startsWith('chanyang-ocr-') && k !== BOX).forEach((k) => caches.delete(k))).catch(() => {}); } catch (e) { /* 없음 */ }
+}
+
+// 이 기기가 빠른 계산(SIMD)을 지원하는지 (Tesseract가 고르는 것과 같은 방법)
+function hasSimd() {
+  try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch (e) { return false; }
+}
+
 function getWorker() {
   if (!workerP) {
     workerP = (async () => {
-      if (!window.Tesseract) await loadScript(LIB);
-      const w = await window.Tesseract.createWorker(['kor', 'eng'], 1);
+      dropOldBoxes();
+      const [lib, workerPath, core] = await Promise.all([window.Tesseract ? null : keep(LIB), keep(WORKER), keep(CORE(hasSimd()))]);
+      if (lib) await loadScript(lib);
+      // corePath가 'js'로 끝나야 그 파일을 그대로 씀 → blob 주소 뒤에 이름표(#)를 붙임 (# 뒤는 무시됨)
+      const w = await window.Tesseract.createWorker(['kor', 'eng'], 1, { workerPath, workerBlobURL: false, corePath: core + '#core.wasm.js' });
       await w.setParameters({ preserve_interword_spaces: '1', tessedit_pageseg_mode: '11' });   // 11: 흩어진 글자 찾기 (짧은 제목도 잘 읽음)
       return w;
     })();
