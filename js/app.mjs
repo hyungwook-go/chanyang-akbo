@@ -11,7 +11,16 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.17';
+window.AKBO_VERSION = '1.0.18';
+
+// 앱을 켤 때 말씀 화면: 누르면 바로 닫고, 다 사라지면 치움 (저절로 사라지는 것은 css가 함)
+(() => {
+  const v = document.getElementById('verse');
+  if (!v) return;
+  const gone = () => v.remove();
+  v.addEventListener('click', () => { v.classList.add('out'); setTimeout(gone, 450); });
+  setTimeout(gone, 3700);
+})();
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
