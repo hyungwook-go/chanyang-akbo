@@ -284,3 +284,15 @@ body.viewing { overflow: hidden; }
 .vsavemsg:empty { display: none; }
 .vsavebtns .btn { min-height: 52px; padding: 0 24px; font-size: 18px; }
 .vsavebtns .btn:not(.primary) { color: #1b2430; }
+
+/* 앱을 켤 때 말씀 (시편 150:6) — 프로그램이 늦게 떠도 3초 뒤 저절로 사라짐 */
+.verse { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: calc(32px + env(safe-area-inset-top, 0px)) 28px calc(32px + env(safe-area-inset-bottom, 0px));
+  background: var(--accent); color: #fff; animation: versegone .7s ease 2.8s forwards; }
+.verse.out { animation: versegone .4s ease forwards; }
+.verseinner { max-width: 680px; animation: versein .9s ease both; }
+.versetext { margin: 0 0 24px; font-family: 'AppleMyungjo', 'Noto Serif KR', 'Noto Serif CJK KR', 'Nanum Myeongjo', serif;
+  font-size: clamp(28px, 5.6vw, 48px); line-height: 1.6; font-weight: 700; word-break: keep-all; letter-spacing: -0.01em; }
+.verseref { margin: 0; font-size: clamp(15px, 2.4vw, 20px); opacity: .8; letter-spacing: .08em; }
+@keyframes versein { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes versegone { to { opacity: 0; visibility: hidden; pointer-events: none; } }
