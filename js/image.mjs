@@ -81,3 +81,27 @@ export async function extras(c) {
   return { thumb, head };
 }
 
+// 사진첩에 넣을 사진 파일을 미리 만들어 둡니다.
+// (저장소에서 꺼낸 사진을 그대로 넘기면 iPad 공유 창이 사진으로 알아보지 못해 '이미지 저장'이 빠질 수 있어
+//  내용을 새로 복사하고, 공유 창은 단추를 누른 그 순간에만 열 수 있어서 미리 준비합니다)
+export async function makeShareFile(blob, title) {
+  const buf = await blob.arrayBuffer();
+  const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e;
+  const base = String(title || '악보').replace(/[\\/:*?"<>|]/g, '').trim() || '악보';
+  return new File([buf], base + (png ? '.png' : '.jpg'), { type: png ? 'image/png' : 'image/jpeg' });
+}
+
+// 공유 창 열기 → '이미지 저장'. 공유 창을 못 열면 onFail(이유)
+export function shareImage(file, onFail) {
+  let ok = false;
+  try { ok = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { ok = false; }
+  if (!ok) { onFail(null); return; }
+  navigator.share({ files: [file] }).catch((err) => { if (!err || err.name !== 'AbortError') onFail(err); });
+}
+
+// 파일로 내려받기 (PC용)
+export function downloadFile(file) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+}

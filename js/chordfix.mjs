@@ -7,14 +7,17 @@ import { guardBack } from './back.mjs';
 import { extras, toBlob } from './image.mjs';
 
 // iPad에 있는 서체만 (Segoe UI → Avenir Next, Arial Narrow → Avenir Next Condensed). 뒤 이름은 PC 미리보기용 대신 서체
+// 뒤쪽 이름은 그 서체가 없는 기기(안드로이드 등)에서 대신 쓸 비슷한 서체
 const FONTS = [
-  ['Arial', '고딕'],
-  ["'Times New Roman'", '명조'],
-  ["'Avenir Next','Segoe UI'", '둥근 고딕'],
-  ['Georgia', 'Georgia'],
-  ["'Avenir Next Condensed','Arial Narrow'", '좁은 고딕'],
-  ['Verdana', 'Verdana'],
+  ["Arial,sans-serif", '고딕'],
+  ["'Times New Roman',serif", '명조'],
+  ["'Avenir Next','Segoe UI',sans-serif", '둥근 고딕'],
+  ["Georgia,serif", 'Georgia'],
+  ["'Avenir Next Condensed','Arial Narrow',sans-serif-condensed,sans-serif", '좁은 고딕'],
+  ["Verdana,sans-serif", 'Verdana'],
 ];
+// 예전에 저장한 서체 이름(대신 쓸 서체 없이)을 지금 이름으로
+function fontName(f) { if (!f || FONTS.some((x) => x[0] === f)) return f; const m = FONTS.find((x) => x[0].startsWith(f + ',')); return m ? m[0] : f; }
 
 /* =====================================================================
    계산 부분 (PC 도구에서 옮김)  — cur: 지금 고치는 쪽
@@ -162,7 +165,7 @@ function isSlash(C, c) {
 }
 const SFXV = 4;
 function matchChars(mask, w, h, chars) { // 원래 글자 조각이 ♭·♯인지 숫자인지 모양으로 가린다
-  const f = (cur.def && cur.def.f) || 'Arial'; let best = null;
+  const f = (cur.def && cur.def.f) || FONTS[0][0]; let best = null;
   for (const b of [true, false]) for (const L of chars) {
     const g = glyph(L, f, b, h); if (!g) continue; const Wm = Math.max(w, g.w), Hm = Math.max(h, g.h); let I = 0, U = 0;
     for (let j = 0; j < Hm; j++) for (let i = 0; i < Wm; i++) { const a = i < w && j >= Hm - h ? mask[(j - (Hm - h)) * w + i] : 0, c = i < g.w && j >= Hm - g.h ? g.m[(j - (Hm - g.h)) * g.w + i] : 0; if (a && c) I++; if (a || c) U++; }
@@ -317,7 +320,7 @@ function paint(c, e) {
     c.font = fontOf(e); c.fillStyle = e.c; c.textBaseline = 'alphabetic'; c.textAlign = 'left';
     if (e.sx && e.sx !== 1) { c.save(); c.translate(e.tx, e.base); c.scale(e.sx, 1); chordText(c, t, 0, 0, e.f, e.b); c.restore(); }
     else chordText(c, t, e.tx, e.base, e.f, e.b);
-  } else { const fs = e.h * (e.s || .78); c.font = 'bold ' + fs + 'px ' + (e.f || 'Arial'); c.fillStyle = e.c; c.textBaseline = 'middle'; c.fillText(t, e.x + e.h * .08, e.y + e.h / 2, e.w); }
+  } else { const fs = e.h * (e.s || .78); c.font = 'bold ' + fs + 'px ' + (e.f || FONTS[0][0]); c.fillStyle = e.c; c.textBaseline = 'middle'; c.fillText(t, e.x + e.h * .08, e.y + e.h / 2, e.w); }
 }
 function cleanCanvas(d) { // 수정 표시 없이 그 쪽의 완성본을 그린다
   const keep = cur; cur = d; const c = document.createElement('canvas'); c.width = d.W; c.height = d.H; const x = c.getContext('2d');
@@ -403,7 +406,7 @@ function makeEdit(r) {
   if (a) { // 원래 코드 자리: 그 글자의 높이·바닥선을 그대로 쓴다
     if (!def.f && a.guess && a.guess.sc > .55) { cur.def = { ...cur.def, f: a.guess.f, b: a.guess.b, auto: true }; def.f = a.guess.f; def.b = a.guess.b; }
     learnRow(a.base, a.capH); learnSheet(a.capH);
-    const L = a.guess ? a.guess.L : 'H', f = def.f || (a.guess ? a.guess.f : 'Arial'), b = def.b !== undefined ? def.b : a.bold;
+    const L = a.guess ? a.guess.L : 'H', f = def.f || (a.guess ? a.guess.f : FONTS[0][0]), b = def.b !== undefined ? def.b : a.bold;
     gx.font = (b ? 'bold ' : '') + '100px ' + f; const ov = Math.max(0, gx.measureText(L).actualBoundingBoxDescent || 0) / 100 * (a.capH / letterRatio(L, f, b));
     e = {
       x: Math.min(r.x, a.ink.x - 2), y: Math.min(r.y, a.ink.y - 2), w: 0, h: 0, t: '', s: 1, capH: a.capH, base: a.base - ov, ov, tx: a.tx, root: L,
@@ -427,7 +430,7 @@ function makeEdit(r) {
   }
   const df = cur.def || {};
   return {
-    ...r, t: '', s: 1, capH, base, ov, tx: r.x + 2, root, f: df.f || (near ? near.f : 'Arial'), b: df.b !== undefined ? df.b : (near ? near.b : true),
+    ...r, t: '', s: 1, capH, base, ov, tx: r.x + 2, root, f: df.f || (near ? near.f : FONTS[0][0]), b: df.b !== undefined ? df.b : (near ? near.b : true),
     c: rowColor(base + ov, capH, r.x) || (near ? near.c : '#111111'), auto: true, src: null, snap: !!(row || ref),
   };
 }
@@ -525,7 +528,7 @@ async function loadDoc(id, canvas) {
   if (!x) throw new Error('아이패드 메모리가 모자랍니다. 앱을 완전히 닫았다가 다시 열어 주세요.');
   x.drawImage(img, 0, 0);
   const px = x.getImageData(0, 0, W, H).data;
-  return { id, img, W, H, px, edits: [], def: (rec.fix && rec.fix.def) || null, hist: [], dirty: false, hadOrig: !!rec.orig, blob: rec.blob };
+  return { id, img, W, H, px, edits: [], def: rec.fix && rec.fix.def ? { ...rec.fix.def, f: fontName(rec.fix.def.f) } : null, hist: [], dirty: false, hadOrig: !!rec.orig, blob: rec.blob };
 }
 function freeDoc(d) { if (!d) return; try { d.img.close && d.img.close(); } catch (e) { /* 무시 */ } d.px = null; }
 // 이번에 고친 것을 마지막 사진 위에 그려 저장. 원본(orig)은 처음 고칠 때 한 번만 따로 둔다

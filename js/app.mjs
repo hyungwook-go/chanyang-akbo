@@ -10,7 +10,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists } 
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.11';
+window.AKBO_VERSION = '1.0.12';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -649,7 +649,7 @@ function openSongMenu(s) {
   if (!s) return;
   const sh = openSheet(s.title, `
     <div class="menu">
-      <button class="btn" data-act="view">악보 보기 · 표시하기</button>
+      <button class="btn" data-act="view">악보 보기 · 수정하기</button>
       <button class="btn" data-act="add">예배 순서에 넣기</button>
       <button class="btn" data-act="fix">${s.fixed ? '📌 매주 고정 풀기' : '📌 매주 고정 (다음 주에도 자동으로 불러오기)'}</button>
       <button class="btn" data-act="repick">사진첩에서 악보 사진 새로 고르기</button>

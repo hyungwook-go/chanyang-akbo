@@ -3,11 +3,12 @@ import { guardBack } from './back.mjs';
 import * as db from './db.mjs';
 import * as store from './store.mjs';
 import { InkLayer } from './ink.mjs';
-import { processFile } from './image.mjs';
+import { processFile, makeShareFile, shareImage, downloadFile } from './image.mjs';
 import { openChordFix } from './chordfix.mjs';
 
 const urls = new Map();   // 사진 id → 화면용 주소
 const sizes = new Map();  // 사진 id → [w, h]
+const blobs = new Map();  // 사진 id → 사진 (사진첩에 저장할 때 바로 쓰려고)
 
 async function imageURL(id) {
   if (urls.has(id)) return urls.get(id);
@@ -16,9 +17,10 @@ async function imageURL(id) {
   const u = URL.createObjectURL(rec.blob);
   urls.set(id, u);
   sizes.set(id, [rec.w, rec.h]);
+  blobs.set(id, rec.blob);
   if (urls.size > 16) { // 오래된 것부터 정리
     const [k, v] = urls.entries().next().value;
-    URL.revokeObjectURL(v); urls.delete(k);
+    URL.revokeObjectURL(v); urls.delete(k); blobs.delete(k);
   }
   return u;
 }
@@ -26,11 +28,12 @@ async function imageURL(id) {
 export function forgetImage(id) {
   const u = urls.get(id);
   if (u) URL.revokeObjectURL(u);
-  urls.delete(id); sizes.delete(id);
+  urls.delete(id); sizes.delete(id); blobs.delete(id);
 }
 
 const ICON = {
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 19h14"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>',
   hl: '<svg viewBox="0 0 24 24"><path d="M5 19h14"/><path d="M8 15l7-9 3 2-6 9z"/></svg>',
   eraser: '<svg viewBox="0 0 24 24"><path d="M4 16l8-9 7 6-6 7H8z"/><path d="M12 20h8"/></svg>',
@@ -58,7 +61,8 @@ export function openViewer(pages, start = 0, onClose) {
     <div class="vbar vtop">
       <button class="vbtn" data-act="close">${ICON.close}<span>닫기</span></button>
       <div class="vinfo"></div>
-      <button class="vbtn" data-act="mark">${ICON.pen}<span>표시</span></button>
+      <button class="vbtn" data-act="export">${ICON.save}<span>사진첩에 저장</span></button>
+      <button class="vbtn" data-act="mark">${ICON.pen}<span>수정</span></button>
     </div>
     <div class="vbar vbottom"><div class="chips"></div></div>
     <div class="inkbar hidden">
@@ -90,7 +94,9 @@ export function openViewer(pages, start = 0, onClose) {
 
   let idx = Math.max(0, Math.min(start, pages.length - 1));
   let marking = false;
+  const android = /Android/i.test(navigator.userAgent);
   let fixing = false;   // 코드 고치기 화면이 위에 열려 있는 동안
+  let shareReady = null;  // { id, file } 지금 쪽을 사진첩에 넣을 사진 (미리 준비)
   let saveTimer = 0, pendingSave = null;
   let barsTimer = 0, toastTimer = 0;
   let wake = null;
@@ -154,6 +160,7 @@ export function openViewer(pages, start = 0, onClose) {
       const inkData = store.get('i_' + p.imgId);
       ink.setStrokes(inkData && inkData.s);
       layout();
+      prepShare(p);
     }
     info.textContent = `${p.songIdx + 1}/${p.songCount}  ${p.title}  ·  ${p.pageIdx + 1}/${p.pageCount}쪽`;
     inkpage.textContent = `${p.pageIdx + 1}/${p.pageCount}쪽`;
@@ -223,6 +230,7 @@ export function openViewer(pages, start = 0, onClose) {
     if (b.dataset.tool) { selectTool(b.dataset.tool, b.dataset.color); return; }
     if (act === 'close') close();
     else if (act === 'mark') setMarking(true);
+    else if (act === 'export') exportPage();
     else if (act === 'done') setMarking(false);
     else if (act === 'undo') ink.undo();
     else if (act === 'clear') { if (confirm('이 장의 표시를 모두 지울까요?')) ink.clear(); }
@@ -231,6 +239,54 @@ export function openViewer(pages, start = 0, onClose) {
     else if (act === 'relink') relinkInput.click();
     else if (act === 'chord') fixChords();
   });
+
+  // 지금 보이는 쪽을 사진첩에
+  function prepShare(p) {
+    const id = p.imgId, blob = blobs.get(id);
+    if (!blob || (shareReady && shareReady.blob === blob)) return;
+    shareReady = null;
+    makeShareFile(blob, p.title + (p.pageCount > 1 ? ` ${p.pageIdx + 1}쪽` : ''))
+      .then((file) => { if (pages[idx] && pages[idx].imgId === id && blobs.get(id) === blob) shareReady = { id, blob, file }; })
+      .catch((err) => { if (pages[idx] && pages[idx].imgId === id) shareReady = { id, blob, file: null, err }; });
+  }
+  // 사진을 크게 띄워 저장하는 길을 보여 줌
+  //  iPad: ① 사진을 길게 눌러 '사진 앱에 저장' ② 공유 창 → '이미지 저장'
+  //  안드로이드: ① [기기에 저장] → '다운로드'에 저장되어 갤러리에 보임 ② 공유 창
+  function exportPage() {
+    const p = pages[idx], u = p && urls.get(p.imgId);
+    bars(true);
+    if (!u) { showToast('이 쪽 사진이 아직 준비되지 않았습니다'); return; }
+    prepShare(p);
+    const canShare = !!navigator.share;
+    const tip = android
+      ? "<b>[기기에 저장]</b>을 누르면 '다운로드'에 저장되어 <b>갤러리</b>에서 볼 수 있습니다."
+      : "사진을 손가락으로 <b>길게 누른 뒤</b> <b>'사진 앱에 저장'</b>을 누르세요.";
+    const btns = (android || !canShare ? '<button class="btn" data-x="dl">' + (android ? '기기에 저장' : '파일로 내려받기') + '</button>' : '')
+      + (canShare ? '<button class="btn" data-x="share">공유 창 열기</button>' : '');
+    const box = document.createElement('div');
+    box.className = 'vsave';
+    box.innerHTML = `<p>${tip}</p>
+      <div class="vsaveimg"><img alt="악보"></div>
+      <p class="vsavemsg"></p>
+      <div class="vsavebtns">${btns}<button class="btn primary" data-x="close">닫기</button></div>`;
+    box.querySelector('img').src = u;
+    const msg = box.querySelector('.vsavemsg');
+    const hand = android ? '[기기에 저장]을 눌러 주세요.' : '위 사진을 길게 눌러 저장해 주세요.';
+    let done = false;
+    const shut = () => { if (done) return; done = true; box.remove(); releaseBox(); };
+    const releaseBox = guardBack(shut);   // 안드로이드 '뒤로': 이 창만 닫힘
+    box.addEventListener('click', (e) => {
+      const btn = e.target.closest('button'); if (!btn) return;
+      const ready = shareReady && shareReady.id === p.imgId ? shareReady.file : null;
+      if (btn.dataset.x === 'close') { shut(); return; }
+      if (!ready && shareReady && shareReady.id === p.imgId && shareReady.err) { msg.textContent = `사진을 읽지 못했습니다 (${shareReady.err.name}). ${hand}`; return; }
+      if (!ready) { msg.textContent = '사진을 준비하고 있습니다. 잠시 뒤 다시 눌러 주세요.'; prepShare(p); return; }
+      if (btn.dataset.x === 'dl') { downloadFile(ready); if (android) msg.textContent = "저장했습니다. 갤러리의 '다운로드'에서 볼 수 있습니다."; return; }
+      msg.textContent = '';
+      shareImage(ready, (err) => { msg.textContent = '공유 창을 열지 못했습니다' + (err ? ` (${err.name})` : '') + '. ' + hand; });
+    });
+    document.body.appendChild(box);
+  }
 
   // 지금 쪽의 코드 고치기 (이 곡의 다른 쪽도 그 화면에서 넘겨 가며 고칠 수 있음)
   function fixChords() {
@@ -294,7 +350,6 @@ export function openViewer(pages, start = 0, onClose) {
 
   const release = guardBack(close);
   // 안드로이드: 위 상태 막대·아래 버튼 줄까지 숨겨 악보를 최대한 크게 (아이패드·아이폰은 홈 화면 앱이면 이미 꽉 참)
-  const android = /Android/i.test(navigator.userAgent);
   if (android && document.fullscreenEnabled && !document.fullscreenElement) {
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { fsMine = true; }).catch(() => {});
   }
