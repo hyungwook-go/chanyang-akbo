@@ -16,7 +16,7 @@ function loadImage(blob) {
   });
 }
 
-function toBlob(canvas, q) {
+export function toBlob(canvas, q) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 저장할 수 없습니다'))), 'image/jpeg', q);
   });
@@ -55,15 +55,21 @@ export async function processFile(file) {
   ctx.drawImage(img, cx, cy, cw, ch, 0, 0, w, h);
   const blob = await toBlob(c, 0.85);
 
-  // 3) 목록용 작은 그림
+  const { thumb, head } = await extras(c);
+  free(c);
+  return { blob, thumb, head, w, h };
+}
+
+// 다 그린 악보 그림에서 목록용 작은 그림과 제목 부분 사본을 만듭니다 (코드 고치기 뒤에도 씀)
+export async function extras(c) {
+  const w = c.width, h = c.height;
   const m = document.createElement('canvas');
   m.width = THUMB; m.height = Math.round((h / w) * THUMB);
   const mctx = m.getContext('2d');
   mctx.imageSmoothingQuality = 'high';
   mctx.drawImage(c, 0, 0, m.width, m.height);
   const thumb = await toBlob(m, 0.7);
-
-  // 4) 제목 부분만 작게 (여러 장을 한꺼번에 등록해도 아이패드 메모리가 모자라지 않게)
+  // 제목 부분만 작게 (여러 장을 한꺼번에 등록해도 아이패드 메모리가 모자라지 않게)
   const hk = Math.min(1, HEADW / w), hh = Math.max(1, Math.round(h * HEAD));
   const hc = document.createElement('canvas');
   hc.width = Math.round(w * hk); hc.height = Math.max(1, Math.round(hh * hk));
@@ -71,7 +77,7 @@ export async function processFile(file) {
   hctx.imageSmoothingQuality = 'high';
   hctx.drawImage(c, 0, 0, w, hh, 0, 0, hc.width, hc.height);
   const head = await toBlob(hc, 0.85);
-  free(c); free(m); free(hc);
-
-  return { blob, thumb, head, w, h };
+  free(m); free(hc);
+  return { thumb, head };
 }
+

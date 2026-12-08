@@ -236,3 +236,41 @@ body.viewing { overflow: hidden; }
 .bsugg:empty { display: none; }
 .sugg { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #2e7d55; background: #fff; color: #2e7d55; font-size: 16px; font-weight: 600; }
 .sugg small { color: #b4472f; font-weight: 500; margin-left: 4px; }
+/* ---- 코드 고치기 화면 ---- */
+.chordfix { position: fixed; left: 0; right: 0; top: var(--vvtop, 0px); height: var(--vvh, 100%); z-index: 45; background: #e9ecf1; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cftop { display: flex; align-items: center; gap: 10px; padding: calc(var(--top) + 8px) 12px 8px; background: var(--card); border-bottom: 1px solid var(--line); }
+.cftitle { flex: 1; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfnav { display: flex; align-items: center; gap: 4px; }
+.cfpage { min-width: 56px; text-align: center; font-weight: 700; color: var(--accent-2); }
+.cfb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 16px; border-radius: 12px; background: #fff; border: 1px solid var(--line); font-size: 16px; font-weight: 600; white-space: nowrap; flex: none; }
+.cfb.icon { width: 48px; padding: 0; }
+.cfb.primary { background: var(--accent); color: #fff; border-color: var(--accent); min-width: 84px; }
+.cfb.on { background: var(--accent-soft); border-color: var(--accent-2); color: var(--accent-2); }
+.cfb:disabled { opacity: .4; }
+.cfstage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+.cfstage > canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+.cfzoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cfzoom .cfb { box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.cfbusy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(233,236,241,.6); }
+.cfbusy div { background: rgba(20,26,36,.88); color: #fff; padding: 14px 22px; border-radius: 14px; font-size: 17px; font-weight: 600; }
+.cfreport { position: relative; max-height: 32%; overflow: auto; margin: 0; padding: 12px 56px 12px 16px; background: #f3f7ff; border-top: 1px solid #b9cdf3; font-size: 15px; line-height: 1.5; }
+.cfreport ul { margin: 4px 0; padding-left: 20px; }
+.cfreport .bad { color: #c0392b; }
+.cfreport .cfx { position: absolute; right: 8px; top: 8px; }
+.cfpanel { background: var(--card); border-top: 1px solid var(--line); padding: 8px 12px calc(var(--bottom) + 8px); display: flex; flex-direction: column; gap: 8px; }
+.cfinfo { font-size: 14px; color: var(--sub); min-height: 20px; }
+.cfrow { display: flex; align-items: center; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cfrow .grow { flex: 1; }
+.cftxt { flex: 1 1 180px; min-width: 150px; height: 52px; font-size: 22px; font-weight: 700; padding: 0 14px; border: 2px solid var(--accent-2); border-radius: 12px; background: #fff; }
+.cftxt:disabled { border-color: var(--line); background: #f4f5f7; }
+.cffontrow { display: flex; align-items: center; gap: 8px; }
+.cforig { width: 120px; height: 44px; flex: none; border: 1px dashed var(--line); border-radius: 8px; background: #fff; }
+.cffonts { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cffont { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 108px; min-height: 56px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 12px; color: var(--sub); }
+.cffont canvas { width: 100px; height: 30px; }
+.cffont.on { border: 2px solid var(--accent-2); color: var(--accent-2); }
+.kb .chordfix .cffontrow, .kb .chordfix .cfrow:last-child, .kb .chordfix .cfreport, .kb .chordfix .cfzoom { display: none; }
+.kb .chordfix .cftop { padding-top: 8px; }
+.pg .pgchord { min-height: 40px; font-size: 14px; padding: 0 10px; }
+.cfhold { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 3px solid var(--accent-2); background: rgba(45, 91, 148, .15); pointer-events: none; animation: cfhold .35s ease-out; }
+@keyframes cfhold { from { transform: scale(.4); opacity: .3; } to { transform: scale(1); opacity: 1; } }

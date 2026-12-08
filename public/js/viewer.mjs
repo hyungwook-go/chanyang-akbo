@@ -4,6 +4,7 @@ import * as db from './db.mjs';
 import * as store from './store.mjs';
 import { InkLayer } from './ink.mjs';
 import { processFile } from './image.mjs';
+import { openChordFix } from './chordfix.mjs';
 
 const urls = new Map();   // 사진 id → 화면용 주소
 const sizes = new Map();  // 사진 id → [w, h]
@@ -37,6 +38,7 @@ const ICON = {
   trash: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
   prev: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+  chord: '<svg viewBox="0 0 24 24"><text x="12" y="17" text-anchor="middle" font-size="14" font-weight="800" fill="currentColor" stroke="none" font-family="Arial">C7</text></svg>',
 };
 
 /**
@@ -69,6 +71,8 @@ export function openViewer(pages, start = 0, onClose) {
       <button class="tool" data-act="undo">${ICON.undo}되돌리기</button>
       <button class="tool" data-act="clear">${ICON.trash}모두 지우기</button>
       <span class="sep"></span>
+      <button class="tool" data-act="chord">${ICON.chord}코드 고치기</button>
+      <span class="sep"></span>
       <button class="tool" data-act="prev">${ICON.prev}</button>
       <span class="inkpage"></span>
       <button class="tool" data-act="next">${ICON.next}</button>
@@ -86,6 +90,7 @@ export function openViewer(pages, start = 0, onClose) {
 
   let idx = Math.max(0, Math.min(start, pages.length - 1));
   let marking = false;
+  let fixing = false;   // 코드 고치기 화면이 위에 열려 있는 동안
   let saveTimer = 0, pendingSave = null;
   let barsTimer = 0, toastTimer = 0;
   let wake = null;
@@ -224,7 +229,21 @@ export function openViewer(pages, start = 0, onClose) {
     else if (act === 'prev') prev();
     else if (act === 'next') next();
     else if (act === 'relink') relinkInput.click();
+    else if (act === 'chord') fixChords();
   });
+
+  // 지금 쪽의 코드 고치기 (이 곡의 다른 쪽도 그 화면에서 넘겨 가며 고칠 수 있음)
+  function fixChords() {
+    const p = pages[idx];
+    if (!p || !pageEl.offsetParent) return;
+    flushInk();
+    fixing = true;
+    const ids = pages.filter((q) => q.songIdx === p.songIdx).map((q) => q.imgId);
+    openChordFix({
+      ids, start: p.pageIdx, title: p.title,
+      onClose: (changed) => { fixing = false; changed.forEach(forgetImage); show(idx); },
+    });
+  }
 
   relinkInput.addEventListener('change', async () => {
     const f = relinkInput.files && relinkInput.files[0];
@@ -238,6 +257,7 @@ export function openViewer(pages, start = 0, onClose) {
   });
 
   function onKey(e) {
+    if (fixing) return;
     if (marking && !['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp'].includes(e.key)) return;
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); next(); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }

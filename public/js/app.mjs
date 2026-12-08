@@ -5,11 +5,12 @@ import { searchSongs, normalize, matchSong, closestSongs } from './search.mjs';
 import { readHead, warmUp } from './ocr.mjs';
 import { processFile, HEAD } from './image.mjs';
 import { openViewer, forgetImage } from './viewer.mjs';
+import { openChordFix } from './chordfix.mjs';
 import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists } from './weekly.mjs';
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.10';
+window.AKBO_VERSION = '1.0.11';
 const main = document.getElementById('main');
 const LS_TAB = 'chanyang.tab', LS_LIST = 'chanyang.list', LS_INSTALL = 'chanyang.install', LS_WELCOME = 'chanyang.welcome';
 let tab = localStorage.getItem(LS_TAB) === 'library' ? 'library' : 'order';
@@ -162,6 +163,7 @@ function forgetThumb(id) {
   thumbs.delete(id);
   forgetImage(id);
 }
+document.addEventListener('akbo:image', (e) => forgetThumb(e.detail));   // 코드 고치기로 사진이 바뀜
 function fillThumbs(root) {
   root.querySelectorAll('[data-thumb]').forEach(async (n) => {
     const u = await thumbURL(n.dataset.thumb);
@@ -971,6 +973,7 @@ function openEditor(s, opts = {}) {
           <button class="iconbtn" data-act="right" ${i === pages.length - 1 ? 'disabled' : ''} aria-label="뒤로">${ICON.right}</button>
           <button class="iconbtn" data-act="drop" aria-label="빼기">${ICON.close}</button>
         </div>
+        <button class="btn pgchord" data-act="chord">코드 고치기</button>
       </div>`).join('') + `<button class="pgadd" data-act="more">${ICON.photo}<br>사진첩에서<br>사진 추가</button>`;
     grid.querySelectorAll('[data-thumb]').forEach(async (n) => {
       const u = await thumbURL(n.dataset.thumb);
@@ -1005,6 +1008,9 @@ function openEditor(s, opts = {}) {
       if (!(await previewImage(pages[i].id, `${title} · ${i + 1}쪽`))) pickPhotos(false, (f) => relink(i, f));
     }
     else if (act === 'preview-first' && pages[0]) previewImage(pages[0].id, sh.$('[data-f=title]').value.trim());
+    else if (act === 'chord') {
+      openChordFix({ ids: pages.map((p) => p.id), start: i, title: sh.$('[data-f=title]').value.trim(), onClose: () => draw() });
+    }
     else if (act === 'left' && i > 0) { [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; draw(); }
     else if (act === 'right' && i < pages.length - 1) { [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]]; draw(); }
     else if (act === 'drop') { pages.splice(i, 1); draw(); }
