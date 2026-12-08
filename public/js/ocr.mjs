@@ -11,6 +11,8 @@ const TOP = 0.25;      // 사진 위쪽 몇 %에서 제목을 찾을지
 const WIDTH = 1600;    // 글자 인식용 너비 (크게 키울수록 작은 제목도 잘 읽음)
 
 let workerP = null;
+let used = false;   // 사진 등록에서 실제로 쓰기 시작했는지 (미리 받기만 한 것과 구별)
+const READY = BOX + '.ready';   // 글자 자료(한글·영어)까지 한 번 받아 두었다는 표시
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -63,7 +65,25 @@ function getWorker() {
 }
 
 // 사진을 고르는 동안 미리 받아 두기
-export function warmUp() { getWorker().catch(() => {}); }
+export function warmUp() { used = true; getWorker().catch(() => {}); }
+
+// 앱을 열 때 인터넷이 되면 글자 인식 도구를 조용히 미리 받아 둠 → 처음부터 인터넷 없이 제목 읽기
+// 이미 받아 두었으면 바로 끝. 받은 뒤에는 기억 공간을 비우려고 인식기를 닫아 둠 (쓸 때 보관본으로 다시 엶)
+export async function prefetch() {
+  try {
+    if (!navigator.onLine) return false;
+    const net = navigator.connection;
+    if (net && (net.saveData || net.type === 'cellular')) return false;   // 데이터 절약·휴대폰 데이터면 다음에 (알 수 있는 기기만)
+    const box = await caches.open(BOX);
+    const have = (await Promise.all([LIB, WORKER, CORE(hasSimd())].map((u) => box.match(u)))).every(Boolean);
+    if (have && localStorage.getItem(READY) === VER) return true;
+    const mine = !workerP;
+    const w = await getWorker();   // 도구 파일은 BOX에, 글자 자료는 Tesseract가 기기 저장소에 넣음
+    try { localStorage.setItem(READY, VER); } catch (e) { /* 표시만 못 함 */ }
+    if (mine && !used) { workerP = null; await w.terminate(); }
+    return true;
+  } catch (e) { return false; }
+}
 
 function loadImage(blob) {
   return new Promise((resolve, reject) => {
@@ -83,6 +103,7 @@ export async function readTitle(blob, frac = TOP) {
 
 // 제목 줄과, 사진 위쪽에서 읽은 글 전부 { title, text } (악보함의 곡과 맞출 때 씀)
 export async function readHead(blob, frac = TOP) {
+  used = true;
   const worker = await getWorker();
   const img = await loadImage(blob);
   const sw = img.naturalWidth, sh = Math.max(1, Math.round(img.naturalHeight * Math.min(1, frac)));
