@@ -11,7 +11,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.19';
+window.AKBO_VERSION = '1.0.20';
 
 // 앱을 켤 때 말씀 화면: 누르면 바로 닫고, 다 사라지면 치움 (저절로 사라지는 것은 css가 함)
 (() => {
@@ -438,10 +438,11 @@ function renderOrder() {
     <div class="listhead">${l.special ? `
       <button class="listname" data-act="rename-list"><span class="badge">특별 예배</span>${esc(l.name)}<small>이름 바꾸기</small></button>
       <button class="btn" data-act="to-week">이번 주 순서로</button>
-      <button class="btn danger" data-act="del-special">예배 끝 · 지우기</button>` : `
+      <button class="btn" data-act="specials">★ 특별 예배 목록</button>
+      <button class="btn danger" data-act="del-special">이 특별 예배 지우기</button>` : `
       <button class="listname" data-act="rename-list">${esc(l.name)}<small>이름 바꾸기</small></button>
       <button class="btn" data-act="lists">지난 순서</button>
-      <button class="btn" data-act="new-special">★ 특별 예배</button>
+      <button class="btn" data-act="specials">★ 특별 예배</button>
       ${sundayNow ? '<button class="btn danger" data-act="end-week">예배 끝 · 지우기</button>' : ''}`}
     </div>
     <div class="orderactions">
@@ -510,6 +511,7 @@ main.addEventListener('click', async (e) => {
   }
   else if (act === 'lists') openLists();
   else if (act === 'new-special') newSpecial();
+  else if (act === 'specials') openSpecials();
   else if (act === 'to-week') toWeekList();
   else if (act === 'del-special') deleteSpecial(currentList().id);
   else if (act === 'end-week') endWeekList(currentList().id);
@@ -1105,19 +1107,20 @@ function openEditor(s, opts = {}) {
   if (opts.pick) pickPhotos(true, addFiles);
 }
 
-// 지난 예배 순서
+// 지난 예배 순서 (매주 순서만. 특별 예배는 '★ 특별 예배' 목록에 따로)
+function songNames(l) { return (l.entries || []).map((e) => song(e.song)?.title).filter(Boolean); }
 function openLists() {
-  const sh = openSheet('예배 순서 목록', '<div class="rows lists"></div>',
-    `<button class="btn" data-act="new-special">★ 특별 예배</button><span class="grow"></span><button class="btn primary" data-act="new">${ICON.plus} 새 순서</button>`);
+  const sh = openSheet('지난 예배 순서', '<div class="rows lists"></div>',
+    `<span class="grow"></span><button class="btn primary" data-act="new">${ICON.plus} 새 순서</button>`);
   const box = sh.$('.rows');
   const draw = () => {
     const cur = currentList();
-    const lists = store.all('list').sort((a, b) => (!!b.special - !!a.special) || (b.created || 0) - (a.created || 0));
+    const lists = store.all('list').filter((l) => !l.special).sort((a, b) => (b.created || 0) - (a.created || 0));
     box.innerHTML = lists.map((l) => {
-      const names = (l.entries || []).map((e) => song(e.song)?.title).filter(Boolean);
+      const names = songNames(l);
       return `<div class="row ${cur && cur.id === l.id ? 'current' : ''}" data-id="${esc(l.id)}">
-        <button class="title" data-act="open"><b>${l.special ? '<span class="badge">특별</span>' : ''}${esc(l.name)}</b><span>${names.length}곡 ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}</span></button>
-        ${l.special ? '' : '<button class="btn" data-act="copy">복사</button>'}
+        <button class="title" data-act="open"><b>${esc(l.name)}</b><span>${names.length}곡 ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}</span></button>
+        <button class="btn" data-act="copy">복사</button>
         <button class="iconbtn" data-act="del" aria-label="지우기">${ICON.close}</button>
       </div>`;
     }).join('') || '<div class="empty">예배 순서가 없습니다.</div>';
@@ -1128,7 +1131,6 @@ function openLists() {
     const id = b.closest('.row')?.dataset.id;
     if (b.dataset.act === 'open') { localStorage.setItem(LS_LIST, id); sh.close(); }
     else if (b.dataset.act === 'new') { await newList(); sh.close(); }
-    else if (b.dataset.act === 'new-special') { sh.close(); newSpecial(); }
     else if (b.dataset.act === 'copy') {
       const src = store.get(id);
       const nid = store.uid('l_');
@@ -1139,12 +1141,42 @@ function openLists() {
     }
     else if (b.dataset.act === 'del') {
       const l = store.get(id);
-      if (l && l.special) { if (await deleteSpecial(id)) draw(); return; }
+      if (!l) return;
       if (!confirm(`‘${l.name}’ 예배 순서를 지울까요? (악보는 그대로 남습니다)`)) return;
       await store.remove(id);
       if (localStorage.getItem(LS_LIST) === id) localStorage.removeItem(LS_LIST);
       draw();
     }
+  });
+  draw();
+}
+
+// 특별 예배 목록: 저장해 둔 특별 예배를 열거나 새로 만듦. 특별 예배는 저절로 지워지지 않고 ✕로만 지움 (한 번 더 물음)
+function openSpecials() {
+  const sh = openSheet('★ 특별 예배', `
+    <p class="small muted" style="margin:0 0 12px">특별 예배는 매주 순서와 따로 저장되고 <b>저절로 지워지지 않습니다.</b> 다 쓴 것은 ✕를 눌러 직접 지우세요.</p>
+    <div class="rows lists"></div>`,
+    `<span class="grow"></span><button class="btn primary" data-act="new-special">★ 특별 예배 새로 만들기</button>`);
+  const box = sh.$('.rows');
+  const made = (t) => t ? new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }) + ' 만듦' : '';
+  const draw = () => {
+    const cur = currentList();
+    const lists = store.all('list').filter((l) => l.special).sort((a, b) => (b.created || 0) - (a.created || 0));
+    box.innerHTML = lists.map((l) => {
+      const names = songNames(l);
+      return `<div class="row ${cur && cur.id === l.id ? 'current' : ''}" data-id="${esc(l.id)}">
+        <button class="title" data-act="open"><b>${esc(l.name)}</b><span>${names.length}곡${names.length ? ' · ' + esc(names.slice(0, 4).join(', ')) + (names.length > 4 ? ' …' : '') : ''} · ${made(l.created)}</span></button>
+        <button class="iconbtn" data-act="del" aria-label="지우기">${ICON.close}</button>
+      </div>`;
+    }).join('') || '<div class="empty">저장된 특별 예배가 없습니다.<br>아래 <b>★ 특별 예배 새로 만들기</b>를 누르세요.</div>';
+  };
+  sh.root.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const id = b.closest('.row')?.dataset.id;
+    if (b.dataset.act === 'open') { localStorage.setItem(LS_LIST, id); tab = 'order'; sh.close(); render(); }
+    else if (b.dataset.act === 'new-special') { sh.close(); newSpecial(); }
+    else if (b.dataset.act === 'del') { if (await deleteSpecial(id)) draw(); }
   });
   draw();
 }
