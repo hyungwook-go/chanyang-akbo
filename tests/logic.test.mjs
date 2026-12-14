@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchSongs, score, normalize } from '../public/js/search.mjs';
-import { findContentBox } from '../public/js/trim.mjs';
+import { findContentBox, PAD } from '../public/js/trim.mjs';
 import { hitStroke } from '../public/js/ink.mjs';
 
 const songs = [
@@ -44,7 +44,7 @@ function page(w, h, bg, box, ink = 0) {
 
 test('흰 여백을 잘라내고 조금 남김', () => {
   const b = findContentBox(page(200, 300, 255, { x0: 40, y0: 60, x1: 160, y1: 250 }), 200, 300);
-  const pad = Math.round(300 * 0.02);
+  const pad = Math.round(300 * PAD);
   assert.deepEqual(b, { x0: 40 - pad, y0: 60 - pad, x1: 160 + pad, y1: 250 + pad });
 });
 

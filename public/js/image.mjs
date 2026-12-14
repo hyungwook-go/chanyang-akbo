@@ -1,7 +1,11 @@
 // 사진첩에서 고른 사진을 악보용으로 다듬어 이 기기에 보관할 크기로 만듭니다.
 import { findContentBox } from './trim.mjs';
 
-const LONG = 2400;   // 긴 변 최대 픽셀 (아이패드 화면보다 조금 큼)
+// 화질: 사진의 원래 해상도를 그대로 둡니다. (예전에는 2400픽셀·85%로 줄여 사진첩보다 흐렸음)
+// 다만 아이패드 그림판이 다룰 수 있는 크기(약 1677만 화소)를 넘는 아주 큰 사진만 그 안으로 줄입니다.
+const LONG = 4096;          // 긴 변 최대 픽셀
+const MAXPX = 16000000;     // 최대 화소 수
+export const QUALITY = 0.95; // JPEG 화질 (눈으로는 원본과 구별이 안 되는 정도)
 const THUMB = 240;   // 목록용 작은 그림 너비
 export const HEAD = 0.28;   // 제목 부분: 사진 위쪽 28%
 const HEADW = 1400;  // 제목 부분 사본의 너비 (화면 표시·제목 읽기용, 아이패드 메모리 절약)
@@ -16,11 +20,14 @@ function loadImage(blob) {
   });
 }
 
-export function toBlob(canvas, q) {
+export function toBlob(canvas, q, type = 'image/jpeg') {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 저장할 수 없습니다'))), 'image/jpeg', q);
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('사진을 저장할 수 없습니다'))), type, q);
   });
 }
+
+// 화면 캡처·PDF에서 만든 PNG 악보는 PNG 그대로 (글자·선이 번지지 않게), 카메라 사진은 고화질 JPEG
+export function keepType(type) { return type === 'image/png' ? 'image/png' : 'image/jpeg'; }
 
 function free(canvas) { canvas.width = 0; canvas.height = 0; }
 
@@ -44,7 +51,7 @@ export async function processFile(file) {
   const cw = Math.min(sw - cx, (b.x1 - b.x0) / sc), ch = Math.min(sh - cy, (b.y1 - b.y0) / sc);
 
   // 2) 잘라서 줄이기
-  const k = Math.min(1, LONG / Math.max(cw, ch));
+  const k = Math.min(1, LONG / Math.max(cw, ch), Math.sqrt(MAXPX / (cw * ch)));
   const w = Math.round(cw * k), h = Math.round(ch * k);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -53,7 +60,7 @@ export async function processFile(file) {
   ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, cx, cy, cw, ch, 0, 0, w, h);
-  const blob = await toBlob(c, 0.85);
+  const blob = await toBlob(c, QUALITY, keepType(file.type));
 
   const { thumb, head } = await extras(c);
   free(c);

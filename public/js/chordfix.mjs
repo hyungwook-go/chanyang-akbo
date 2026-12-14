@@ -4,7 +4,7 @@
 //  - 다시 열면 마지막으로 고친 사진(blob)을 불러와 그 위에 이어서 고칩니다. 서체 고른 것(fix.def)만 따로 기억합니다.
 import * as db from './db.mjs';
 import { guardBack } from './back.mjs';
-import { extras, toBlob } from './image.mjs';
+import { extras, toBlob, keepType, QUALITY } from './image.mjs';
 
 // iPad에 있는 서체만 (Segoe UI → Avenir Next, Arial Narrow → Avenir Next Condensed). 뒤 이름은 PC 미리보기용 대신 서체
 // 뒤쪽 이름은 그 서체가 없는 기기(안드로이드 등)에서 대신 쓸 비슷한 서체
@@ -539,7 +539,7 @@ async function saveDoc(d) {
   if (!live.length) return false;
   const rec = await db.getImage(d.id); if (!rec) return false;
   const c = cleanCanvas({ ...d, edits: live });
-  const blob = await toBlob(c, 0.92);
+  const blob = await toBlob(c, QUALITY, keepType(rec.blob && rec.blob.type));
   const ex = await extras(c);
   c.width = c.height = 0;
   const orig = await copyBlob(rec.orig || rec.blob);

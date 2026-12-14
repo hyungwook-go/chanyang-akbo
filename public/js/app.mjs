@@ -11,7 +11,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.18';
+window.AKBO_VERSION = '1.0.19';
 
 // 앱을 켤 때 말씀 화면: 누르면 바로 닫고, 다 사라지면 치움 (저절로 사라지는 것은 css가 함)
 (() => {
@@ -680,7 +680,7 @@ function openSongMenu(s) {
       <button class="btn" data-act="add">예배 순서에 넣기</button>
       <button class="btn" data-act="fix">${s.fixed ? '📌 매주 고정 풀기' : '📌 매주 고정 (다음 주에도 자동으로 불러오기)'}</button>
       <button class="btn" data-act="repick">사진첩에서 악보 사진 새로 고르기</button>
-      <button class="btn" data-act="edit">제목 · 사진 고치기</button>
+      <button class="btn" data-act="edit">${s.pages && s.pages.length > 1 ? `제목 · 사진 · 쪽 순서 고치기 (${s.pages.length}쪽)` : '제목 · 사진 고치기'}</button>
       <button class="btn danger" data-act="del">이 악보 지우기</button>
     </div>`);
   sh.root.addEventListener('click', async (e) => {
@@ -713,12 +713,19 @@ function startNewSongs(opts = {}) {
 }
 
 function openBatch(files, opts = {}) {
-  const cards = files.map(() => ({ id: null, title: '', touched: false, join: false, dropped: false, done: false }));
+  // cards: 사진 한 장씩 (읽은 제목 등). groups: 곡마다 쪽 순서(사진 번호)와 제목
+  const cards = files.map(() => ({ id: null, read: '', auto: '', matched: false, cands: [], dropped: false, done: false }));
+  let groups = files.map((_, i) => newGroup(i));
+  function newGroup(i, from) {
+    const c = from || {};
+    return { pages: [i], title: c.auto || '', touched: false, read: c.read || '', matched: !!c.matched, cands: c.cands || [], split: !!from };
+  }
+  const groupOf = (i) => groups.find((g) => g.pages.includes(i));
   let saved = false, closed = false;
   const sh = openSheet(`새 악보 등록 · 사진 ${files.length}장`, `
     <p class="small muted" style="margin:0 0 12px">사진 맨 위의 제목을 자동으로 읽어 넣습니다. <b>악보함에 이미 있는 곡</b>은 글자가 조금 틀리게 읽혀도 그 곡으로 맞춰 사진을 넣습니다.
     틀린 제목은 눌러서 고쳐 주세요. 앞 글자 몇 개만 치면 악보함의 곡 이름이 나옵니다.
-    2쪽 이상인 곡은 둘째 장에서 <b>앞 곡에 이어 붙이기</b>를 누르세요.</p>
+    2쪽 이상인 곡은 <b>앞 곡에 이어 붙이기</b>나 <b>뒷 곡에 이어 붙이기</b>로 한 곡으로 묶고, <b>▲ ▼</b>로 쪽 순서를 바꾸세요.</p>
     <div class="bprog"><div class="bprogtext">사진 준비 중…</div><div class="bar"><i></i></div></div>
     <datalist id="bsongs">${allSongs().map((s) => `<option value="${esc(s.title)}">`).join('')}</datalist>
     <div class="batch">${cards.map((c, i) => `
@@ -732,10 +739,7 @@ function openBatch(files, opts = {}) {
           <div class="bnote small muted"></div>
           <div class="bsugg"></div>
         </div>
-        <div class="bside">
-          ${i > 0 ? '<button class="btn small" data-act="join">앞 곡에 이어 붙이기</button>' : ''}
-          <button class="iconbtn" data-act="drop" aria-label="빼기">${ICON.close}</button>
-        </div>
+        <div class="bside"></div>
         </div>
       </div>`).join('')}
     </div>`,
@@ -756,60 +760,67 @@ function openBatch(files, opts = {}) {
     const n = normalize(title);
     return n ? allSongs().find((s) => normalize(s.title) === n) : null;
   }
-  // 이어 붙인 장은 앞 곡의 쪽으로, 나머지는 각각 한 곡
-  function heads() {
-    const out = [];
-    cards.forEach((c, i) => {
-      if (c.dropped) return;
-      if (c.join && out.length) out[out.length - 1].pages.push(i);
-      else out.push({ i, pages: [i] });
-    });
-    return out;
-  }
+  const UP = '<svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>';
+  const DOWN = '<svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg>';
   function refresh() {
-    const hs = heads();
-    const headOf = new Map();
-    hs.forEach((h) => h.pages.forEach((i) => headOf.set(i, h)));
+    // 화면의 사진 순서를 곡·쪽 순서에 맞춤 (순서가 바뀌었을 때만 옮김: 입력 중인 칸이 풀리지 않게)
+    const box = sh.$('.batch');
+    const want = groups.flatMap((g) => g.pages);
+    const now = [...box.children].map((n) => Number(n.dataset.i)).filter((i) => !cards[i].dropped);
+    if (want.join() !== now.join()) want.forEach((i) => box.appendChild(cardEl(i)));
     cards.forEach((c, i) => {
       const el = cardEl(i);
       if (c.dropped) { el.classList.add('hidden'); return; }
-      const h = headOf.get(i);
-      const isHead = h.i === i;
+      const gi = groups.findIndex((g) => g.pages.includes(i));
+      const g = groups[gi], pi = g.pages.indexOf(i), n = g.pages.length;
+      const isHead = pi === 0;
       el.classList.toggle('joined', !isHead);
       el.querySelector('.bstrip').classList.toggle('hidden', !isHead || !c.url);
-      el.querySelector('.btitle').classList.toggle('hidden', !isHead);
-      el.querySelector('.bjoin').classList.toggle('hidden', isHead);
-      const jb = el.querySelector('[data-act=join]');
-      if (jb) jb.textContent = isHead ? '앞 곡에 이어 붙이기' : '따로 떼기';
+      const input = el.querySelector('.btitle');
+      input.classList.toggle('hidden', !isHead);
+      if (isHead && document.activeElement !== input && input.value !== g.title) input.value = g.title;
+      if (isHead) input.placeholder = !c.blob ? '사진 준비 중…' : !c.done ? '제목 읽는 중…' : '곡 제목을 입력하세요';
+      const jl = el.querySelector('.bjoin');
+      jl.classList.toggle('hidden', isHead);
+      if (!isHead) jl.textContent = `↑ 위 곡의 ${pi + 1}쪽`;
+      // 오른쪽 단추: 묶기·떼기, 쪽 순서, 빼기
+      el.querySelector('.bside').innerHTML =
+        `<div class="bjoins">${isHead && gi > 0 ? '<button class="btn small" data-act="joinprev">앞 곡에 이어 붙이기</button>' : ''}`
+        + `${isHead && gi < groups.length - 1 ? '<button class="btn small" data-act="joinnext">뒷 곡에 이어 붙이기</button>' : ''}`
+        + `${!isHead ? '<button class="btn small" data-act="split">따로 떼기</button>' : ''}</div>`
+        + (n > 1 ? `<div class="bpgctl"><button class="iconbtn" data-act="pgup" ${pi === 0 ? 'disabled' : ''} aria-label="앞 쪽으로">${UP}</button>`
+          + `<b>${pi + 1}쪽</b><button class="iconbtn" data-act="pgdown" ${pi === n - 1 ? 'disabled' : ''} aria-label="뒤 쪽으로">${DOWN}</button></div>` : '')
+        + `<button class="iconbtn" data-act="drop" aria-label="빼기">${ICON.close}</button>`;
       const note = el.querySelector('.bnote');
       const sugg = el.querySelector('.bsugg');
       if (!isHead || !c.done) { note.textContent = ''; sugg.innerHTML = ''; return; }
-      const ex = existingFor(c.title);
-      const pages = h.pages.length > 1 ? ` · ${h.pages.length}쪽` : '';
-      const readNote = c.matched && c.read && normalize(c.read) !== normalize(c.title) ? ` (읽은 글자: ${c.read})` : '';
-      note.textContent = !c.title.trim() ? '제목을 입력하거나 아래에서 고르세요'
+      const ex = existingFor(g.title);
+      const pages = n > 1 ? ` · ${n}쪽` : '';
+      const readNote = g.matched && g.read && normalize(g.read) !== normalize(g.title) ? ` (읽은 글자: ${g.read})` : '';
+      note.textContent = !g.title.trim() ? '제목을 입력하거나 아래에서 고르세요'
         : ex ? (ex.pages.length ? `이미 있는 곡 — 사진만 새 것으로 바꿉니다${pages}` : `악보함 곡에 사진을 다시 넣습니다${pages}${readNote}`)
         : `새 곡${pages}`;
       note.classList.toggle('upd', !!ex);
       // 악보함에 똑같은 제목이 없으면 비슷한 곡을 보여 줌
-      const cands = ex ? [] : (c.cands || []);
-      c.shown = cands;
+      const cands = ex ? [] : (g.cands || []);
+      g.shown = cands;
       sugg.innerHTML = cands.length
         ? `<span class="small muted">악보함의 이 곡인가요?</span>` + cands.map((s, k) => `<button class="sugg" data-act="sugg" data-n="${k}">${esc(s.title)}${s.pages && s.pages.length ? '' : ' <small>사진 없음</small>'}</button>`).join('')
         : '';
     });
     const left = cards.filter((c) => !c.dropped && !c.done).length;
-    saveBtn.disabled = left > 0 || !hs.length;
-    saveBtn.textContent = hs.length ? `${hs.length}곡 저장` : '저장';
+    saveBtn.disabled = left > 0 || !groups.length;
+    saveBtn.textContent = groups.length ? `${groups.length}곡 저장` : '저장';
   }
 
   sh.root.addEventListener('input', (e) => {
     const el = e.target.closest('.bcard');
     if (!el || !e.target.classList.contains('btitle')) return;
-    const c = cards[Number(el.dataset.i)];
-    c.title = e.target.value;
-    c.touched = true;
-    c.cands = candidatesFor(c.title);
+    const g = groupOf(Number(el.dataset.i));
+    if (!g) return;
+    g.title = e.target.value;
+    g.touched = true;
+    g.cands = candidatesFor(g.title);
     refresh();
   });
   sh.root.addEventListener('click', async (e) => {
@@ -817,20 +828,39 @@ function openBatch(files, opts = {}) {
     if (!b) return;
     const el = b.closest('.bcard');
     const i = el ? Number(el.dataset.i) : -1;
-    if (b.dataset.act === 'preview') {
+    const act = b.dataset.act;
+    const g = i >= 0 ? groupOf(i) : null, gi = groups.indexOf(g);
+    if (act === 'preview') {
       const c = cards[i];
-      if (c.blob) { const u = URL.createObjectURL(c.blob); openPreview(u, c.title || `사진 ${i + 1}`, () => URL.revokeObjectURL(u)); }
+      if (c.blob) { const u = URL.createObjectURL(c.blob); openPreview(u, (g && g.title) || `사진 ${i + 1}`, () => URL.revokeObjectURL(u)); }
     }
-    else if (b.dataset.act === 'join') { cards[i].join = !cards[i].join; refresh(); }
-    else if (b.dataset.act === 'drop') { cards[i].dropped = true; refresh(); }
-    else if (b.dataset.act === 'sugg') {
-      const c = cards[i], s = (c.shown || [])[Number(b.dataset.n)];
+    // 앞 곡의 마지막 쪽 뒤로 붙임 (제목은 앞 곡 것)
+    else if (act === 'joinprev' && gi > 0) { groups[gi - 1].pages.push(...g.pages); groups.splice(gi, 1); refresh(); }
+    // 뒷 곡의 마지막 쪽 뒤로 붙임 (제목은 뒷 곡 것) — 둘째 장을 먼저 고른 경우
+    else if (act === 'joinnext' && gi >= 0 && gi < groups.length - 1) { groups[gi + 1].pages.push(...g.pages); groups.splice(gi, 1); refresh(); }
+    // 이 쪽만 떼어 바로 아래 새 곡으로
+    else if (act === 'split' && g) { g.pages.splice(g.pages.indexOf(i), 1); groups.splice(gi + 1, 0, newGroup(i, cards[i])); refresh(); }
+    else if ((act === 'pgup' || act === 'pgdown') && g) {
+      const p = g.pages.indexOf(i), q = act === 'pgup' ? p - 1 : p + 1;
+      if (q < 0 || q >= g.pages.length) return;
+      [g.pages[p], g.pages[q]] = [g.pages[q], g.pages[p]];
+      refresh();
+      el.scrollIntoView({ block: 'nearest' });
+    }
+    else if (act === 'drop' && g) {
+      cards[i].dropped = true;
+      g.pages.splice(g.pages.indexOf(i), 1);
+      if (!g.pages.length) groups.splice(gi, 1);
+      refresh();
+    }
+    else if (act === 'sugg' && g) {
+      const s = (g.shown || [])[Number(b.dataset.n)];
       if (!s) return;
-      c.title = s.title; c.touched = true; c.cands = [];
+      g.title = s.title; g.touched = true; g.cands = [];
       el.querySelector('.btitle').value = s.title;
       refresh();
     }
-    else if (b.dataset.act === 'save') save();
+    else if (act === 'save') save();
   });
 
   async function run() {
@@ -847,6 +877,8 @@ function openBatch(files, opts = {}) {
         c.id = id;
       } catch (err) {
         c.dropped = true; c.done = true;
+        const g = groupOf(i);
+        if (g) { g.pages.splice(g.pages.indexOf(i), 1); if (!g.pages.length) groups.splice(groups.indexOf(g), 1); }
         toast('사진을 열지 못해 뺐습니다');
         refresh();
         continue;
@@ -860,7 +892,6 @@ function openBatch(files, opts = {}) {
       strip.style.backgroundImage = `url("${c.url}")`;
       strip.style.aspectRatio = `${r.w} / ${Math.max(1, Math.round(r.h * 0.28))}`;
       refresh();
-      if (!c.touched) input.placeholder = '제목 읽는 중…';
       let title = '', read = null;
       if (ocrOK) {
         setProg(i === 0 ? '제목 읽는 중… (처음 한 번은 조금 걸립니다)' : `제목 읽는 중… ${i + 1}/${files.length}`, (i + 0.5) / files.length);
@@ -870,23 +901,27 @@ function openBatch(files, opts = {}) {
         } catch (err) { ocrOK = false; toast('제목 자동 읽기를 못 했습니다 — 직접 입력해 주세요'); }
       }
       if (closed) return;
-      if (!c.touched) {
-        const prevHead = heads().filter((h) => h.i < i).pop();
-        // 읽은 글자가 조금 틀려도(일부만 읽혀도), 사진 없는 악보함 곡과 확실히 비슷하면 그 제목으로 맞춤.
-        // 사진이 있는 곡은 실수로 바뀌지 않게 아래 '이 곡인가요?'로 고르게만 함.
-        // 이번 등록에서 이미 다른 장에 맞춘 곡은 빼되, 바로 앞 곡은 다음 쪽일 수 있으니 남김
-        c.read = title;
-        if (read && !existingFor(title)) {
-          const taken = new Set(heads().filter((h) => h.i < i && h !== prevHead).map((h) => normalize(cards[h.i].title)));
-          const m = matchSong(read, lib.filter((s) => !s.pages.length && !taken.has(normalize(s.title))));
-          if (m) { title = m.song.title; c.matched = true; }
-        }
-        c.cands = candidatesFor(c.read);
-        c.title = title;
+      const g = groupOf(i), gi = groups.indexOf(g);
+      const prev = gi > 0 ? groups[gi - 1] : null;
+      // 읽은 글자가 조금 틀려도(일부만 읽혀도), 사진 없는 악보함 곡과 확실히 비슷하면 그 제목으로 맞춤.
+      // 사진이 있는 곡은 실수로 바뀌지 않게 아래 '이 곡인가요?'로 고르게만 함.
+      // 이번 등록에서 이미 다른 장에 맞춘 곡은 빼되, 바로 앞 곡은 다음 쪽일 수 있으니 남김
+      c.read = title;
+      if (read && !existingFor(title)) {
+        const taken = new Set(groups.filter((x) => x !== g && x !== prev).map((x) => normalize(x.title)).filter(Boolean));
+        const m = matchSong(read, lib.filter((s) => !s.pages.length && !taken.has(normalize(s.title))));
+        if (m) { title = m.song.title; c.matched = true; }
+      }
+      c.cands = candidatesFor(c.read);
+      c.auto = title;
+      // 이 장이 곡의 첫 쪽이고 제목을 아직 손대지 않았으면 읽은 제목을 넣음
+      if (g && g.pages[0] === i && !g.touched) {
+        g.title = title; g.read = c.read; g.matched = c.matched; g.cands = c.cands;
         input.value = title;
-        input.placeholder = '곡 제목을 입력하세요';
-        // 앞 장과 제목이 같으면 같은 곡의 다음 쪽으로 봄
-        if (title && prevHead && normalize(cards[prevHead.i].title) === normalize(title)) c.join = true;
+        // 앞 장과 제목이 같으면 같은 곡의 다음 쪽으로 봄 (직접 떼어 놓은 장은 빼고)
+        if (title && prev && !g.split && g.pages.length === 1 && normalize(prev.title) === normalize(title)) {
+          prev.pages.push(i); groups.splice(gi, 1);
+        }
       }
       c.done = true;
       refresh();
@@ -897,11 +932,11 @@ function openBatch(files, opts = {}) {
   }
 
   async function save() {
-    const hs = heads();
-    const emptyAt = hs.find((h) => !cards[h.i].title.trim());
+    const hs = groups;
+    const emptyAt = hs.find((g) => !g.title.trim());
     if (emptyAt) {
       alert('제목이 비어 있는 곡이 있습니다. 입력해 주세요.');
-      cardEl(emptyAt.i).querySelector('.btitle').focus();
+      cardEl(emptyAt.pages[0]).querySelector('.btitle').focus();
       return;
     }
     const ids = [];
@@ -910,7 +945,7 @@ function openBatch(files, opts = {}) {
     b.set(`저장 중… 0/${hs.length}곡`, 0);
     for (const h of hs) {
       b.set(`저장 중… ${ids.length + 1}/${hs.length}곡`, ids.length / hs.length);
-      const title = cards[h.i].title.trim();
+      const title = h.title.trim();
       const pages = h.pages.map((i) => cards[i].id);
       const ex = existingFor(title);
       if (ex) {
@@ -955,7 +990,7 @@ function openEditor(s, opts = {}) {
     <label class="field"><span>곡 제목</span><input data-f="title" value="${esc(s ? s.title : '')}" placeholder="예: 주 하나님 지으신 모든 세계" autocomplete="off"></label>
     <button class="bstrip hidden" data-act="preview-first" aria-label="크게 보기" style="margin-top:4px"><span>눌러서 크게 보기</span></button>
     <label class="field"><span>검색어 (선택) — 찬송가 번호, 다른 제목, 키 등</span><input data-f="keywords" value="${esc(s ? s.keywords || '' : '')}" placeholder="예: 찬송가 79장, How Great Thou Art, G키" autocomplete="off"></label>
-    <div class="small muted" style="margin:18px 0 8px">악보 사진 (넘기는 순서대로) — 원본은 사진첩에 그대로 두고, 앱이 사본을 가지고 있습니다. 주가 바뀌어도 지우지 않고, 곡을 지우거나 사진을 바꿀 때만 지웁니다. 둘레의 빈 여백은 자동으로 잘라 크게 보이게 합니다.</div>
+    <div class="small muted" style="margin:18px 0 8px"><b>악보 사진 (넘기는 순서대로 · ‹ › 단추로 쪽 순서 바꾸기)</b> —원본은 사진첩에 그대로 두고, 앱이 사본을 가지고 있습니다. 주가 바뀌어도 지우지 않고, 곡을 지우거나 사진을 바꿀 때만 지웁니다. 둘레의 빈 여백은 자동으로 잘라 크게 보이게 합니다.</div>
     <div class="pages"></div>`,
     `<button class="btn" data-close>취소</button><span class="grow"></span><button class="btn primary" data-act="save">저장</button>`);
   const grid = sh.$('.pages');
