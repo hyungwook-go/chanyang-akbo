@@ -11,7 +11,7 @@ import { sundayOf, sundayName, listDate, needsNewWeek, startEntries, oldLists, a
 import { guardBack } from './back.mjs';
 import { unlocked, askPassword, showInstallOnly } from './gate.mjs';
 
-window.AKBO_VERSION = '1.0.20';
+window.AKBO_VERSION = '1.0.21';
 
 // 앱을 켤 때 말씀 화면: 누르면 바로 닫고, 다 사라지면 치움 (저절로 사라지는 것은 css가 함)
 (() => {
@@ -708,7 +708,8 @@ function openSongMenu(s) {
 }
 
 // 새 악보 등록: 사진 여러 장을 한꺼번에. 사진마다 맨 위의 제목을 자동으로 읽어 넣습니다.
-// 같은 제목의 곡이 이미 있으면 새 곡을 만들지 않고 그 곡의 사진만 바꿉니다.
+// 같은 제목의 곡이 이미 있어도 지우지 않고 따로 새 곡으로 저장합니다 (같은 제목 악보가 여럿일 수 있음).
+// 사진 없는 같은 제목 곡이 있으면 거기에 사진을 넣고, 기존 곡 사진을 바꾸는 것은 직접 고른 때만 합니다.
 function startNewSongs(opts = {}) {
   pickPhotos(true, (files) => openBatch(files, opts));   // 터치 처리 안에서 바로 사진첩을 엶
   warmUp();
@@ -758,10 +759,26 @@ function openBatch(files, opts = {}) {
     const found = searchSongs(lib, text).slice(0, 4);
     return found.length ? found : closestSongs(text, lib, 4).map((x) => x.s);
   }
-  function existingFor(title) {
+  function sameTitle(title) {
     const n = normalize(title);
-    return n ? allSongs().find((s) => normalize(s.title) === n) : null;
+    return n ? allSongs().filter((s) => normalize(s.title) === n).sort((a, b) => (a.created || 0) - (b.created || 0)) : [];
   }
+  function existingFor(title) { return sameTitle(title)[0] || null; }
+  // 이 곡을 어디에 저장할지: 'fill' 사진 없는 같은 제목 곡에 넣기 · 'replace' 고른 곡의 사진 바꾸기 · 'new' 새 곡
+  // used: 이번 저장에서 이미 다른 곡이 쓴 악보함 곡 (같은 제목이 둘 이상 들어올 때 겹치지 않게)
+  function targetOf(g, used = new Set()) {
+    const same = sameTitle(g.title).filter((s) => !used.has(s.id));
+    const pick = g.replace && same.find((s) => s.id === g.replace);
+    if (pick) return { mode: 'replace', s: pick, same };
+    const empty = same.find((s) => !s.pages.length);
+    if (empty) return { mode: 'fill', s: empty, same };
+    return { mode: 'new', s: null, same };
+  }
+  function planAll() {
+    const used = new Set();
+    return new Map(groups.map((g) => { const t = targetOf(g, used); if (t.s) used.add(t.s.id); return [g, t]; }));
+  }
+  const dateOf = (t) => t ? new Date(t).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }) : '';
   const UP = '<svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>';
   const DOWN = '<svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg>';
   function refresh() {
@@ -770,6 +787,7 @@ function openBatch(files, opts = {}) {
     const want = groups.flatMap((g) => g.pages);
     const now = [...box.children].map((n) => Number(n.dataset.i)).filter((i) => !cards[i].dropped);
     if (want.join() !== now.join()) want.forEach((i) => box.appendChild(cardEl(i)));
+    const plan = planAll();
     cards.forEach((c, i) => {
       const el = cardEl(i);
       if (c.dropped) { el.classList.add('hidden'); return; }
@@ -797,12 +815,23 @@ function openBatch(files, opts = {}) {
       const sugg = el.querySelector('.bsugg');
       if (!isHead || !c.done) { note.textContent = ''; sugg.innerHTML = ''; return; }
       const ex = existingFor(g.title);
+      const t = plan.get(g);
       const pages = n > 1 ? ` · ${n}쪽` : '';
       const readNote = g.matched && g.read && normalize(g.read) !== normalize(g.title) ? ` (읽은 글자: ${g.read})` : '';
-      note.textContent = !g.title.trim() ? '제목을 입력하거나 아래에서 고르세요'
-        : ex ? (ex.pages.length ? `이미 있는 곡 — 사진만 새 것으로 바꿉니다${pages}` : `악보함 곡에 사진을 다시 넣습니다${pages}${readNote}`)
-        : `새 곡${pages}`;
-      note.classList.toggle('upd', !!ex);
+      // 같은 제목 기존 곡: 그림을 누르거나 [크게 보기]로 새 사진과 견주어 보고, 필요할 때만 [사진 바꾸기]
+      const exRow = (s, label, btn) => `<div class="repitem"><button class="mini" data-act="exview" data-id="${esc(s.id)}" data-thumb="${esc(s.pages[0])}" aria-label="크게 보기"></button>`
+        + `<div class="repcol"><span class="replabel">${esc(label)}</span><div class="repbtns"><button class="btn small" data-act="exview" data-id="${esc(s.id)}">크게 보기</button>${btn}</div></div></div>`;
+      const exInfo = (s, k, n) => [n > 1 ? `${k + 1}번째` : '기존 곡', dateOf(s.created) + ' 등록', s.pages.length + '쪽', s.keywords].filter(Boolean).join(' · ');
+      const withPics = t.same.filter((s) => s.pages.length);
+      const repBtns = withPics.map((s, k, arr) => exRow(s, exInfo(s, k, arr.length), `<button class="btn small" data-act="replace" data-id="${esc(s.id)}">사진 바꾸기</button>`)).join('');
+      note.innerHTML = !g.title.trim() ? '제목을 입력하거나 아래에서 고르세요'
+        : t.mode === 'fill' ? esc(`악보함 곡에 사진을 다시 넣습니다${pages}${readNote}`)
+        : t.mode === 'replace' ? esc(`기존 곡의 사진을 이 사진으로 바꿉니다 (옛 사진은 지워짐)${pages}`)
+          + exRow(t.s, exInfo(t.s, withPics.indexOf(t.s), withPics.length), '<button class="btn small" data-act="keepnew">바꾸지 않고 따로 저장</button>')
+        : t.same.length ? esc(`같은 제목 곡이 이미 ${t.same.length}곡 있음 — 지우지 않고 따로 새 곡으로 저장합니다${pages}`) + ' ' + repBtns
+        : esc(`새 곡${pages}`);
+      note.classList.toggle('upd', t.mode !== 'new' || t.same.length > 0);
+      if (note.querySelector('[data-thumb]')) fillThumbs(note);
       // 악보함에 똑같은 제목이 없으면 비슷한 곡을 보여 줌
       const cands = ex ? [] : (g.cands || []);
       g.shown = cands;
@@ -822,6 +851,7 @@ function openBatch(files, opts = {}) {
     if (!g) return;
     g.title = e.target.value;
     g.touched = true;
+    g.replace = null;
     g.cands = candidatesFor(g.title);
     refresh();
   });
@@ -858,10 +888,16 @@ function openBatch(files, opts = {}) {
     else if (act === 'sugg' && g) {
       const s = (g.shown || [])[Number(b.dataset.n)];
       if (!s) return;
-      g.title = s.title; g.touched = true; g.cands = [];
+      g.title = s.title; g.touched = true; g.cands = []; g.replace = null;
       el.querySelector('.btitle').value = s.title;
       refresh();
     }
+    else if (act === 'replace' && g) {
+      const s = song(b.dataset.id);
+      if (s && confirm(`‘${s.title}’ (${s.pages.length}쪽) 곡의 사진을 이 사진으로 바꿀까요?\n그 곡의 옛 사진과 그 위의 펜 표시는 저장할 때 지워집니다.`)) { g.replace = s.id; refresh(); }
+    }
+    else if (act === 'exview') { const s = song(b.dataset.id); if (s) previewSong(s); }
+    else if (act === 'keepnew' && g) { g.replace = null; refresh(); }
     else if (act === 'save') save();
   });
 
@@ -942,18 +978,20 @@ function openBatch(files, opts = {}) {
       return;
     }
     const ids = [];
-    let nNew = 0, nUpd = 0;
+    let nNew = 0, nUpd = 0, nFill = 0;
+    // 저장할 곳을 먼저 모두 정함 (저장 중에 새로 생긴 곡을 같은 제목의 다음 곡이 덮어쓰지 않게)
+    const plan = planAll();
     const b = busy(`저장 중… 0/${hs.length}곡`);
     b.set(`저장 중… 0/${hs.length}곡`, 0);
     for (const h of hs) {
       b.set(`저장 중… ${ids.length + 1}/${hs.length}곡`, ids.length / hs.length);
       const title = h.title.trim();
       const pages = h.pages.map((i) => cards[i].id);
-      const ex = existingFor(title);
+      const ex = plan.get(h).s;
       if (ex) {
         await setPages(ex.id, pages);
         await dropImages(ex.pages.filter((p) => !pages.includes(p)));
-        ids.push(ex.id); nUpd++;
+        ids.push(ex.id); if (plan.get(h).mode === 'fill') nFill++; else nUpd++;
       } else {
         const id = store.uid('s_');
         await store.save(id, 'song', { title, keywords: '', created: Date.now() });
@@ -967,7 +1005,7 @@ function openBatch(files, opts = {}) {
     b.done();
     saved = true;
     sh.close();
-    toast([nNew ? `새 곡 ${nNew}곡 등록` : '', nUpd ? `${nUpd}곡 사진 바꿈` : ''].filter(Boolean).join(' · '));
+    toast([nNew ? `새 곡 ${nNew}곡 등록` : '', nFill ? `${nFill}곡 사진 넣음` : '', nUpd ? `${nUpd}곡 사진 바꿈` : ''].filter(Boolean).join(' · '));
     if (opts.onSaved) opts.onSaved(ids);
   }
 

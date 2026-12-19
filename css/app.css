@@ -204,6 +204,12 @@ body.viewing { overflow: hidden; }
 .bjoin { font-weight: 600; color: var(--accent-2); padding: 12px 0; }
 .bnote { margin-top: 4px; min-height: 18px; }
 .bnote.upd { color: var(--accent-2); font-weight: 600; }
+.bnote .btn { margin: 6px 6px 0 0; font-weight: 500; }
+.repitem { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.repcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.repbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.repbtns .btn { margin: 0; white-space: nowrap; }
+.repitem .mini { width: 60px; height: 80px; border-radius: 4px; border: 1px solid var(--line); background: #eef0f3 center/cover no-repeat; flex: none; padding: 0; cursor: zoom-in; }
 .bside { display: flex; align-items: center; gap: 4px; flex: none; }
 .bjoins { display: flex; flex-direction: column; gap: 4px; }
 .bjoins:empty { display: none; }
